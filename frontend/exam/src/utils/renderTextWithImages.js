@@ -1,6 +1,7 @@
 // src/utils/renderTextWithImages.jsx
 import React, { useEffect, useRef } from 'react';
 import { parseFormulaToken } from './formula';
+import TreeDiagram, { decodeTree } from './TreeDiagram';
 
 const PX_PER_CM = 96 / 2.54;
 export const DEFAULT_SPACE_MM = 20;
@@ -212,7 +213,7 @@ export function renderTextWithImages(
         let kc = base;
 
         const startsPattern = (s) =>
-            /^(\[FORMULA:|\[TABLE:|\[MATRIX:|\[FRAC:|\[MIX:|\[SQRT:|\[ROOT:|\[SUM:|\[BRACKET:|\[SUP\]|\[SUB\]|\*\*|__|\*|_|\[LINES:|\[SPACE:|\[COLS:|\[GRAPH:|\[IMAGE:)/.test(s);
+            /^(\[FORMULA:|\[TABLE:|\[MATRIX:|\[FRAC:|\[MIX:|\[SQRT:|\[ROOT:|\[SUM:|\[TREE:|\[BRACKET:|\[SUP\]|\[SUB\]|\*\*|__|\*|_|\[LINES:|\[SPACE:|\[COLS:|\[GRAPH:|\[IMAGE:)/.test(s);
 
         while (idx < str.length) {
             const rem = str.slice(idx);
@@ -260,6 +261,20 @@ export function renderTextWithImages(
                     try { radicand = decodeURIComponent(radicand); } catch {}
                     results.push(
                         <Radical key={kc++} degree={degree ? parseText(degree, kc * 100) : null}>{parseText(radicand, kc * 1000)}</Radical>
+                    );
+                    idx += end + 1;
+                    continue;
+                }
+            }
+
+            // Tree diagram: [TREE:encodedJson]
+            if (rem.startsWith('[TREE:')) {
+                const end = rem.indexOf(']');
+                const treeData = end !== -1 ? decodeTree(rem.slice(6, end)) : null;
+                if (treeData) {
+                    let labelKey = 0;
+                    results.push(
+                        <TreeDiagram key={kc++} data={treeData} renderLabel={text => <React.Fragment key={labelKey++}>{parseText(text, kc * 100 + labelKey * 7)}</React.Fragment>} />
                     );
                     idx += end + 1;
                     continue;

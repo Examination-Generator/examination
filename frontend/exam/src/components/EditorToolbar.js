@@ -10,7 +10,7 @@ export default function EditorToolbar({
     onSuperscript, onSubscript,
     onFormula,
     onFraction, onTable, onMatrix,
-    onBracket,
+    onBracket, onTree,
     onSymbols, onLines, onSpace,
     onColumns, onColumnBreak,
     onMic, isListening,
@@ -80,6 +80,9 @@ export default function EditorToolbar({
                 <button type="button" onClick={onBracket}
                     className="bg-gray-600 hover:bg-gray-700 text-white px-2 py-1.5 rounded transition text-xs"
                     title="Opening or closing bracket">{'({['}</button>
+                <button type="button" onClick={onTree}
+                    className="bg-gray-600 hover:bg-gray-700 text-white px-2 py-1.5 rounded transition text-xs"
+                    title="Tree diagram">⑂ Tree</button>
             </div>
 
             {/* Extra tools */}

@@ -1,3 +1,5 @@
+import json
+import math
 import re
 from html import escape
 from urllib.parse import unquote
@@ -120,6 +122,141 @@ def render_sum_token(part, render_inner=None):
         f'<span style="{limit}">{fmt(lower) if lower else "&nbsp;"}</span></span>'
         f'<span>{fmt(body)}</span></span>'
     )
+
+
+_TREE = {
+    'colW': 120, 'rowH': 50, 'margin': 24, 'header': 28, 'resultW': 130,
+    'vRow': 84, 'vCol': 112, 'vTop': 24, 'vLeft': 130, 'vResultH': 34,
+    'shorten': 12, 'edgeOffsetH': 17, 'edgeOffsetV': 18,
+}
+
+
+def _r1(value):
+    return math.floor(value * 10 + 0.5) / 10
+
+
+def _num(value):
+    text = f'{value:.1f}'
+    return text[:-2] if text.endswith('.0') else text
+
+
+def render_tree_token(part, render_inner=None):
+    """Render [TREE:encodedJson] as absolutely positioned labels over an SVG of lines.
+
+    The layout mirrors frontend/exam/src/utils/TreeDiagram.js so every output looks the same.
+    """
+    fmt = render_inner or escape
+    try:
+        data = json.loads(unquote(part[6:-1]))
+        root = data['n']
+    except (ValueError, KeyError, TypeError):
+        return escape(part)
+    L = _TREE
+    horizontal = data.get('o') != 'v'
+    titles = [t or '' for t in (data.get('t') or [])]
+    has_titles = any(titles)
+
+    stats = {'depth': 0, 'leaves': 0, 'result': False}
+
+    def measure(node, depth):
+        stats['depth'] = max(stats['depth'], depth)
+        children = node.get('c') or []
+        if not children:
+            stats['leaves'] += 1
+        if node.get('r'):
+            stats['result'] = True
+        for child in children:
+            measure(child, depth + 1)
+
+    measure(root, 0)
+    leaves = max(1, stats['leaves'])
+    counter = {'leaf': 0}
+
+    def place(node, depth):
+        children = [place(child, depth + 1) for child in (node.get('c') or [])]
+        if children:
+            pos = (children[0]['pos'] + children[-1]['pos']) / 2
+        else:
+            pos = counter['leaf'] + 0.5
+            counter['leaf'] += 1
+        return {'node': node, 'depth': depth, 'pos': pos, 'children': children}
+
+    tree = place(root, 0)
+    top = (L['header'] if has_titles else 8) if horizontal else L['vTop']
+    left = L['margin'] if horizontal else (L['vLeft'] if has_titles else 12)
+
+    def to_xy(item):
+        if horizontal:
+            return _r1(left + item['depth'] * L['colW']), _r1(top + item['pos'] * L['rowH'])
+        return _r1(left + item['pos'] * L['vCol']), _r1(top + item['depth'] * L['vRow'])
+
+    nodes, edges = [], []
+
+    def walk(item, parent_point, parent_has_label):
+        x, y = to_xy(item)
+        label = item['node'].get('l') or ''
+        nodes.append((x, y, label, item['node'].get('r') or ''))
+        if parent_point:
+            dx, dy = x - parent_point[0], y - parent_point[1]
+            length = math.sqrt(dx * dx + dy * dy) or 1
+            ux, uy = dx / length, dy / length
+            start = L['shorten'] if parent_has_label else 0
+            end = L['shorten'] if label else 0
+            nx, ny = -uy, ux
+            want_negative = (dy <= 0) if horizontal else (dx <= 0)
+            component = ny if horizontal else nx
+            if (component > 0) if want_negative else (component < 0):
+                nx, ny = -nx, -ny
+            offset = L['edgeOffsetH'] if horizontal else L['edgeOffsetV']
+            edges.append({
+                'x1': _r1(parent_point[0] + ux * start), 'y1': _r1(parent_point[1] + uy * start),
+                'x2': _r1(x - ux * end), 'y2': _r1(y - uy * end),
+                'lx': _r1((parent_point[0] + x) / 2 + nx * offset), 'ly': _r1((parent_point[1] + y) / 2 + ny * offset),
+                'label': item['node'].get('e') or '',
+            })
+        for child in item['children']:
+            walk(child, (x, y), bool(label))
+
+    walk(tree, None, False)
+
+    if horizontal:
+        width = _r1(left + stats['depth'] * L['colW'] + (L['resultW'] if stats['result'] else L['margin']))
+        height = _r1(top + leaves * L['rowH'] + 8)
+    else:
+        width = _r1(left + leaves * L['vCol'] + 12)
+        height = _r1(top + stats['depth'] * L['vRow'] + (L['vResultH'] if stats['result'] else 24))
+
+    center = 'position:absolute; transform:translate(-50%,-50%); white-space:nowrap; line-height:1.1;'
+    out = [
+        f'<span style="display:inline-block; position:relative; width:{_num(width)}px; height:{_num(height)}px; vertical-align:middle; margin:4px 0;">',
+        f'<svg width="{_num(width)}" height="{_num(height)}" style="position:absolute; left:0; top:0; overflow:visible;" aria-hidden="true">',
+    ]
+    for e in edges:
+        out.append(f'<line x1="{_num(e["x1"])}" y1="{_num(e["y1"])}" x2="{_num(e["x2"])}" y2="{_num(e["y2"])}" stroke="#111" stroke-width="1.2"/>')
+    out.append('</svg>')
+    for index, text in enumerate(titles):
+        if not text:
+            continue
+        depth = index + 1
+        if horizontal:
+            out.append(f'<span style="position:absolute; left:{_num(_r1(left + depth * L["colW"] - 24))}px; top:14px; transform:translateY(-50%); white-space:nowrap; font-size:0.85em; font-weight:600; line-height:1.1;">{fmt(text)}</span>')
+        else:
+            out.append(f'<span style="position:absolute; left:8px; top:{_num(_r1(top + depth * L["vRow"]))}px; transform:translateY(-50%); width:112px; font-size:0.85em; font-weight:600; line-height:1.2;">{fmt(text)}</span>')
+    for e in edges:
+        if e['label']:
+            out.append(f'<span style="{center} left:{_num(e["lx"])}px; top:{_num(e["ly"])}px; font-size:0.85em;">{fmt(e["label"])}</span>')
+    for x, y, label, _result in nodes:
+        if label:
+            out.append(f'<span style="{center} left:{_num(x)}px; top:{_num(y)}px;">{fmt(label)}</span>')
+    for x, y, _label, result in nodes:
+        if not result:
+            continue
+        if horizontal:
+            out.append(f'<span style="position:absolute; left:{_num(x + 18)}px; top:{_num(y)}px; transform:translateY(-50%); white-space:nowrap; line-height:1.1;">{fmt(result)}</span>')
+        else:
+            out.append(f'<span style="{center} left:{_num(x)}px; top:{_num(y + 22)}px;">{fmt(result)}</span>')
+    out.append('</span>')
+    return ''.join(out)
 
 
 def render_sqrt_token(part, render_inner=None):
@@ -373,7 +510,7 @@ def _process_question_text(text, images=None, answer_lines=None, image_positions
     positions_dict = image_positions or {}
     
     # Enhanced pattern to include all formatting tags - using more specific patterns for fractions
-    pattern = r'(\*\*.*?\*\*|\*.*?\*|__.*?__|\[SUP\].*?\[/SUP\]|\[SUB\].*?\[/SUB\]|\[FORMULA:[^\]]+\]|' + ROOT_TOKEN_PATTERN + r'|' + SUM_TOKEN_PATTERN + r'|\[SQRT:[^\]]+\]|\[BRACKET:[^\]]+\]|' + FRAC_TOKEN_PATTERN + r'|' + MIX_TOKEN_PATTERN + r'|\[TABLE:(?:[^\[\]]|\[[^\]]+\])+\]|\[MATRIX:(?:[^\[\]]|\[[^\]]+\])+\]|\[GRAPH:[\d.]+:[\d.]+x[\d.]+cm\]|\[IMAGE:[\d.]+:(?:\d+x\d+|\d+)px\]|\[LINES:[\d.]+\]|\[SPACE:[\d.]+(?::[\d.]+mm)?\])'
+    pattern = r'(\*\*.*?\*\*|\*.*?\*|__.*?__|\[SUP\].*?\[/SUP\]|\[SUB\].*?\[/SUB\]|\[FORMULA:[^\]]+\]|' + ROOT_TOKEN_PATTERN + r'|' + SUM_TOKEN_PATTERN + r'|\[TREE:[^\]]+\]|\[SQRT:[^\]]+\]|\[BRACKET:[^\]]+\]|' + FRAC_TOKEN_PATTERN + r'|' + MIX_TOKEN_PATTERN + r'|\[TABLE:(?:[^\[\]]|\[[^\]]+\])+\]|\[MATRIX:(?:[^\[\]]|\[[^\]]+\])+\]|\[GRAPH:[\d.]+:[\d.]+x[\d.]+cm\]|\[IMAGE:[\d.]+:(?:\d+x\d+|\d+)px\]|\[LINES:[\d.]+\]|\[SPACE:[\d.]+(?::[\d.]+mm)?\])'
     parts = re.split(pattern, text, flags=re.DOTALL)
     
     result = []
@@ -588,6 +725,10 @@ def _process_question_text(text, images=None, answer_lines=None, image_positions
 
         if part.startswith('[SUM:') and part.endswith(']'):
             result.append(render_sum_token(part, render_inner))
+            continue
+
+        if part.startswith('[TREE:') and part.endswith(']'):
+            result.append(render_tree_token(part, render_inner))
             continue
 
         if part.startswith('[SQRT:') and part.endswith(']'):

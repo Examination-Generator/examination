@@ -11,6 +11,7 @@ import LinesModal from './LinesModal';
 import WorkingSpaceModal from './WorkingSpaceModal';
 import ColumnsModal from './ColumnsModal';
 import BracketModal from './BracketModal';
+import TreeModal from './TreeModal';
 import { renderTextWithImages } from '../utils/renderTextWithImages';
 import { createFormulaToken } from '../utils/formula';
 import { useError } from '../contexts/ErrorContext';
@@ -70,6 +71,7 @@ export default function EditForm({ editState, onSaved, onDeleted, onCancel }) {
         setShowColumnsModal(false);
     };
     const [showBracketModal, setShowBracketModal] = useState(false);
+    const [showTreeModal, setShowTreeModal] = useState(false);
     const [bracketTarget, setBracketTarget] = useState('question');
     const [showGraphModal, setShowGraphModal] = useState(false);
     const [graphTarget, setGraphTarget] = useState('question');
@@ -193,6 +195,10 @@ export default function EditForm({ editState, onSaved, onDeleted, onCancel }) {
             onBracket: () => {
                 setBracketTarget(target);
                 setShowBracketModal(true);
+            },
+            onTree: () => {
+                setBracketTarget(target);
+                setShowTreeModal(true);
             },
             onSymbols: () => { setSymbolTarget(target); setShowSymbolPicker(true); },
             onLines: () => {
@@ -449,6 +455,11 @@ export default function EditForm({ editState, onSaved, onDeleted, onCancel }) {
                 open={showBracketModal}
                 onClose={() => setShowBracketModal(false)}
                 onInsert={handleBracketInsert}
+            />
+            <TreeModal
+                open={showTreeModal}
+                onClose={() => setShowTreeModal(false)}
+                onInsert={({ token }) => { handleBracketInsert({ token }); setShowTreeModal(false); }}
             />
 
             {showSymbolPicker && (

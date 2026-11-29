@@ -10,6 +10,7 @@ import LinesModal from './LinesModal';
 import WorkingSpaceModal from './WorkingSpaceModal';
 import ColumnsModal from './ColumnsModal';
 import BracketModal from './BracketModal';
+import TreeModal from './TreeModal';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import { useError } from '../contexts/ErrorContext';
 import { renderTextWithImages } from '../utils/renderTextWithImages';
@@ -111,6 +112,7 @@ export default function QuestionForm({
         setShowColumnsModal(false);
     };
     const [showBracketModal, setShowBracketModal] = useState(false);
+    const [showTreeModal, setShowTreeModal] = useState(false);
     const [bracketTarget, setBracketTarget] = useState('question');
     const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -389,6 +391,10 @@ export default function QuestionForm({
                 setBracketTarget(target);
                 setShowBracketModal(true);
             },
+            onTree: () => {
+                setBracketTarget(target);
+                setShowTreeModal(true);
+            },
             onSymbols: () => { setSymbolTarget(target); setShowSymbolPicker(true); },
             onLines: () => {
                 setLinesTarget(target);
@@ -546,6 +552,11 @@ export default function QuestionForm({
                 open={showBracketModal}
                 onClose={() => setShowBracketModal(false)}
                 onInsert={handleBracketInsert}
+            />
+            <TreeModal
+                open={showTreeModal}
+                onClose={() => setShowTreeModal(false)}
+                onInsert={({ token }) => { handleBracketInsert({ token }); setShowTreeModal(false); }}
             />
             {showSymbolPicker && (
                 <SymbolPicker
