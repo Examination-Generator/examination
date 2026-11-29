@@ -415,10 +415,10 @@ export default function EditForm({ editState, onSaved, onDeleted, onCancel }) {
             <GraphModal
                 open={showGraphModal}
                 onClose={() => setShowGraphModal(false)}
-                onSave={({ graphBoxesX, graphBoxesY }) => {
+                onSave={({ graphBoxesX, graphBoxesY, plotToken }) => {
                     const setText = graphTarget === 'question' ? setEditQuestionText : setEditAnswerText;
                     const graphId = Date.now() + Math.random();
-                    setText(p => p + `\n[GRAPH:${graphId}:${graphBoxesX}x${graphBoxesY}cm]\n`);
+                    setText(p => p + (plotToken ? `\n${plotToken}\n` : `\n[GRAPH:${graphId}:${graphBoxesX}x${graphBoxesY}cm]\n`));
                     setShowGraphModal(false);
                     showSuccess('Graph inserted!');
                 }}

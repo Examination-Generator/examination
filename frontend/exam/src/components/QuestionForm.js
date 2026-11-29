@@ -261,9 +261,9 @@ export default function QuestionForm({
     }, [setQuestionInlineImages, setAnswerInlineImages, setQuestionText, setAnswerText]);
 
     // ── Graph insert
-    const handleGraphInsert = useCallback(({ widthCm, heightCm }) => {
+    const handleGraphInsert = useCallback(({ widthCm, heightCm, plotToken }) => {
         const graphId = Date.now() + Math.random();
-        const graphToken = `\n[GRAPH:${graphId}:${widthCm}x${heightCm}cm]\n`;
+        const graphToken = plotToken ? `\n${plotToken}\n` : `\n[GRAPH:${graphId}:${widthCm}x${heightCm}cm]\n`;
         if (graphTarget === 'question') {
             setQuestionText(prev => prev + graphToken);
         } else {
@@ -520,7 +520,7 @@ export default function QuestionForm({
             <GraphModal
                 open={showGraphModal}
                 onClose={() => setShowGraphModal(false)}
-                onSave={({ graphBoxesX, graphBoxesY }) => handleGraphInsert({ widthCm: graphBoxesX, heightCm: graphBoxesY })}
+                onSave={({ graphBoxesX, graphBoxesY, plotToken }) => handleGraphInsert({ widthCm: graphBoxesX, heightCm: graphBoxesY, plotToken })}
                 section={graphTarget}
                 graphBoxesX={graphBoxesX}
                 setGraphBoxesX={setGraphBoxesX}

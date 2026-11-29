@@ -259,6 +259,129 @@ def render_tree_token(part, render_inner=None):
     return ''.join(out)
 
 
+def _plot_num(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return '0'
+    text = f'{number:.2f}'.rstrip('0').rstrip('.')
+    return text or '0'
+
+
+def _plot_color(value, default='#111'):
+    """Only accept plain colour values so stored data can never inject markup."""
+    text = str(value or default)
+    return text if re.fullmatch(r'#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}', text) else default
+
+
+def _plot_arrow(a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.sqrt(dx * dx + dy * dy) or 1
+    ux, uy = dx / length, dy / length
+    bx, by = b[0] - ux * 2.6, b[1] - uy * 2.6
+    pts = [(b[0], b[1]), (bx - uy * 0.9, by + ux * 0.9), (bx + uy * 0.9, by - ux * 0.9)]
+    return ' '.join(f'{_plot_num(px)},{_plot_num(py)}' for px, py in pts)
+
+
+def _plot_arc_path(x, y, r, start, end):
+    sweep = ((end - start) % 360 + 360) % 360
+    rad = math.radians
+    sx, sy = x + r * math.cos(rad(start)), y - r * math.sin(rad(start))
+    ex, ey = x + r * math.cos(rad(start + sweep)), y - r * math.sin(rad(start + sweep))
+    large = 1 if sweep > 180 else 0
+    return f'M {_plot_num(sx)} {_plot_num(sy)} A {_plot_num(r)} {_plot_num(r)} 0 {large} 0 {_plot_num(ex)} {_plot_num(ey)}'
+
+
+def _plot_object_svg(o):
+    kind = o.get('t')
+    stroke = _plot_color(o.get('k'))
+    width = _plot_num(o.get('w') or 0.4)
+    dash = ' stroke-dasharray="2 1.4"' if o.get('d') else ''
+    common = f'stroke="{stroke}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"{dash}'
+    fill = _plot_color(o.get('f'), 'none') if o.get('f') else 'none'
+    if kind == 'l':
+        a, b = o['a'], o['b']
+        out = f'<line x1="{_plot_num(a[0])}" y1="{_plot_num(a[1])}" x2="{_plot_num(b[0])}" y2="{_plot_num(b[1])}" {common}/>'
+        if o.get('ar'):
+            out += f'<polygon points="{_plot_arrow(a, b)}" fill="{stroke}" stroke="none"/>'
+        return out
+    if kind == 'p':
+        points = ' '.join(f'{_plot_num(p[0])},{_plot_num(p[1])}' for p in o.get('pts', []))
+        tag = 'polygon' if o.get('cl') else 'polyline'
+        return f'<{tag} points="{points}" fill="{fill}" {common}/>'
+    if kind == 'r':
+        return f'<rect x="{_plot_num(o["x"])}" y="{_plot_num(o["y"])}" width="{_plot_num(o["wd"])}" height="{_plot_num(o["ht"])}" fill="{fill}" {common}/>'
+    if kind == 'c':
+        return f'<circle cx="{_plot_num(o["x"])}" cy="{_plot_num(o["y"])}" r="{_plot_num(o["r"])}" fill="{fill}" {common}/>'
+    if kind == 'a':
+        return f'<path d="{_plot_arc_path(o["x"], o["y"], o["r"], o["s"], o["e"])}" fill="none" {common}/>'
+    if kind == 'm':
+        x, y, s = o['x'], o['y'], 1.3
+        return (
+            f'<line x1="{_plot_num(x - s)}" y1="{_plot_num(y - s)}" x2="{_plot_num(x + s)}" y2="{_plot_num(y + s)}" {common}/>'
+            f'<line x1="{_plot_num(x - s)}" y1="{_plot_num(y + s)}" x2="{_plot_num(x + s)}" y2="{_plot_num(y - s)}" {common}/>'
+        )
+    if kind == 't':
+        anchor = {'s': 'start', 'e': 'end'}.get(o.get('an'), 'middle')
+        rotate = f' transform="rotate({_plot_num(-o["rot"])} {_plot_num(o["x"])} {_plot_num(o["y"])})"' if o.get('rot') else ''
+        style = ' font-style="italic"' if o.get('i') else ''
+        style += ' font-weight="bold"' if o.get('b') else ''
+        return (
+            f'<text x="{_plot_num(o["x"])}" y="{_plot_num(o["y"])}" dy="0.35em" font-size="{_plot_num(o.get("z") or 3.5)}" '
+            f'font-family="\'Times New Roman\', Times, serif" fill="{stroke}" stroke="#ffffff" stroke-width="0.9" paint-order="stroke" stroke-linejoin="round" text-anchor="{anchor}"{style}{rotate}>{escape(str(o.get("s", "")))}</text>'
+        )
+    return ''
+
+
+def render_plot_token(part):
+    """Render [PLOT:WxHcm:encodedJson] (graph paper with drawn objects) as one SVG; mirrors frontend PlotSvg.js."""
+    match = re.match(r'^\[PLOT:([\d.]+)x([\d.]+)cm:([^\]]*)\]$', part)
+    if not match:
+        return escape(part)
+    try:
+        data = json.loads(unquote(match.group(3)))
+        objects = data.get('o') or []
+        grid = data.get('g') != 0
+        width_cm = min(21, max(1, float(match.group(1))))
+        height_cm = min(30, max(1, float(match.group(2))))
+    except (ValueError, TypeError, AttributeError):
+        return escape(part)
+    width_mm = max(10, int(round(width_cm * 10)))
+    height_mm = max(10, int(round(height_cm * 10)))
+    lines = []
+    if grid:
+        def style(index):
+            if index % 10 == 0:
+                return '#15803d', 0.45
+            if index % 5 == 0:
+                return '#16a34a', 0.28
+            return '#86efac', 0.18
+        for x in range(width_mm + 1):
+            colour, w = style(x)
+            lines.append(f'<line x1="{x}" y1="0" x2="{x}" y2="{height_mm}" stroke="{colour}" stroke-width="{w}"/>')
+        for y in range(height_mm + 1):
+            colour, w = style(y)
+            lines.append(f'<line x1="0" y1="{y}" x2="{width_mm}" y2="{y}" stroke="{colour}" stroke-width="{w}"/>')
+    border = '#15803d' if grid else '#9ca3af'
+    drawn = []
+    for obj in objects:
+        try:
+            drawn.append(_plot_object_svg(obj))
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+    return (
+        '<span style="display:inline-block; margin:8px 4px; vertical-align:middle;">'
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{_plot_num(width_cm)}cm" height="{_plot_num(height_cm)}cm" '
+        f'viewBox="0 0 {width_mm} {height_mm}" preserveAspectRatio="none" '
+        f'style="display:block; background:#fff; border:2px solid {border}; box-sizing:border-box; print-color-adjust:exact; -webkit-print-color-adjust:exact;">'
+        f'<rect x="0" y="0" width="{width_mm}" height="{height_mm}" fill="#ffffff"/>'
+        + ''.join(lines)
+        + f'<rect x="0" y="0" width="{width_mm}" height="{height_mm}" fill="none" stroke="{border}" stroke-width="0.5"/>'
+        + ''.join(drawn)
+        + '</svg></span>'
+    )
+
+
 def render_sqrt_token(part, render_inner=None):
     """Render the older [SQRT:encodedEquation] token as a root with no degree."""
     fmt = render_inner or escape
@@ -510,7 +633,7 @@ def _process_question_text(text, images=None, answer_lines=None, image_positions
     positions_dict = image_positions or {}
     
     # Enhanced pattern to include all formatting tags - using more specific patterns for fractions
-    pattern = r'(\*\*.*?\*\*|\*.*?\*|__.*?__|\[SUP\].*?\[/SUP\]|\[SUB\].*?\[/SUB\]|\[FORMULA:[^\]]+\]|' + ROOT_TOKEN_PATTERN + r'|' + SUM_TOKEN_PATTERN + r'|\[TREE:[^\]]+\]|\[SQRT:[^\]]+\]|\[BRACKET:[^\]]+\]|' + FRAC_TOKEN_PATTERN + r'|' + MIX_TOKEN_PATTERN + r'|\[TABLE:(?:[^\[\]]|\[[^\]]+\])+\]|\[MATRIX:(?:[^\[\]]|\[[^\]]+\])+\]|\[GRAPH:[\d.]+:[\d.]+x[\d.]+cm\]|\[IMAGE:[\d.]+:(?:\d+x\d+|\d+)px\]|\[LINES:[\d.]+\]|\[SPACE:[\d.]+(?::[\d.]+mm)?\])'
+    pattern = r'(\*\*.*?\*\*|\*.*?\*|__.*?__|\[SUP\].*?\[/SUP\]|\[SUB\].*?\[/SUB\]|\[FORMULA:[^\]]+\]|' + ROOT_TOKEN_PATTERN + r'|' + SUM_TOKEN_PATTERN + r'|\[TREE:[^\]]+\]|\[PLOT:[^\]]+\]|\[SQRT:[^\]]+\]|\[BRACKET:[^\]]+\]|' + FRAC_TOKEN_PATTERN + r'|' + MIX_TOKEN_PATTERN + r'|\[TABLE:(?:[^\[\]]|\[[^\]]+\])+\]|\[MATRIX:(?:[^\[\]]|\[[^\]]+\])+\]|\[GRAPH:[\d.]+:[\d.]+x[\d.]+cm\]|\[IMAGE:[\d.]+:(?:\d+x\d+|\d+)px\]|\[LINES:[\d.]+\]|\[SPACE:[\d.]+(?::[\d.]+mm)?\])'
     parts = re.split(pattern, text, flags=re.DOTALL)
     
     result = []
@@ -729,6 +852,10 @@ def _process_question_text(text, images=None, answer_lines=None, image_positions
 
         if part.startswith('[TREE:') and part.endswith(']'):
             result.append(render_tree_token(part, render_inner))
+            continue
+
+        if part.startswith('[PLOT:') and part.endswith(']'):
+            result.append(render_plot_token(part))
             continue
 
         if part.startswith('[SQRT:') and part.endswith(']'):

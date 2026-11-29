@@ -2,6 +2,7 @@
 import React, { useEffect, useRef } from 'react';
 import { parseFormulaToken } from './formula';
 import TreeDiagram, { decodeTree } from './TreeDiagram';
+import PlotSvg, { decodePlot } from './PlotSvg';
 
 const PX_PER_CM = 96 / 2.54;
 export const DEFAULT_SPACE_MM = 20;
@@ -213,7 +214,7 @@ export function renderTextWithImages(
         let kc = base;
 
         const startsPattern = (s) =>
-            /^(\[FORMULA:|\[TABLE:|\[MATRIX:|\[FRAC:|\[MIX:|\[SQRT:|\[ROOT:|\[SUM:|\[TREE:|\[BRACKET:|\[SUP\]|\[SUB\]|\*\*|__|\*|_|\[LINES:|\[SPACE:|\[COLS:|\[GRAPH:|\[IMAGE:)/.test(s);
+            /^(\[FORMULA:|\[TABLE:|\[MATRIX:|\[FRAC:|\[MIX:|\[SQRT:|\[ROOT:|\[SUM:|\[TREE:|\[PLOT:|\[BRACKET:|\[SUP\]|\[SUB\]|\*\*|__|\*|_|\[LINES:|\[SPACE:|\[COLS:|\[GRAPH:|\[IMAGE:)/.test(s);
 
         while (idx < str.length) {
             const rem = str.slice(idx);
@@ -261,6 +262,21 @@ export function renderTextWithImages(
                     try { radicand = decodeURIComponent(radicand); } catch {}
                     results.push(
                         <Radical key={kc++} degree={degree ? parseText(degree, kc * 100) : null}>{parseText(radicand, kc * 1000)}</Radical>
+                    );
+                    idx += end + 1;
+                    continue;
+                }
+            }
+
+            // Graph paper with drawn objects: [PLOT:WxHcm:encodedJson]
+            if (rem.startsWith('[PLOT:')) {
+                const end = rem.indexOf(']');
+                const plot = end !== -1 ? decodePlot(rem.slice(0, end + 1)) : null;
+                if (plot) {
+                    results.push(
+                        <span key={kc++} className="inline-block align-middle my-2 mx-1">
+                            <PlotSvg widthCm={plot.widthCm} heightCm={plot.heightCm} grid={plot.grid} objects={plot.objects} />
+                        </span>
                     );
                     idx += end + 1;
                     continue;
