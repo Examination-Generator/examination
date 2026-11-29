@@ -292,6 +292,31 @@ def _plot_arc_path(x, y, r, start, end):
     return f'M {_plot_num(sx)} {_plot_num(sy)} A {_plot_num(r)} {_plot_num(r)} 0 {large} 0 {_plot_num(ex)} {_plot_num(ey)}'
 
 
+def _plot_smooth_path(pts, closed):
+    n = len(pts)
+    if n < 2:
+        return ''
+
+    def at(i):
+        return pts[i % n] if closed else pts[max(0, min(n - 1, i))]
+
+    d = f'M {_plot_num(pts[0][0])} {_plot_num(pts[0][1])}'
+    for i in range(n if closed else n - 1):
+        p0, p1, p2, p3 = at(i - 1), at(i), at(i + 1), at(i + 2)
+        c1 = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
+        c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
+        d += f' C {_plot_num(c1[0])} {_plot_num(c1[1])} {_plot_num(c2[0])} {_plot_num(c2[1])} {_plot_num(p2[0])} {_plot_num(p2[1])}'
+    return d + (' Z' if closed else '')
+
+
+def _plot_quad_path(a, b, bend):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.sqrt(dx * dx + dy * dy) or 1
+    cx = (a[0] + b[0]) / 2 + (-dy / length) * bend * 2
+    cy = (a[1] + b[1]) / 2 + (dx / length) * bend * 2
+    return f'M {_plot_num(a[0])} {_plot_num(a[1])} Q {_plot_num(cx)} {_plot_num(cy)} {_plot_num(b[0])} {_plot_num(b[1])}'
+
+
 def _plot_object_svg(o):
     kind = o.get('t')
     stroke = _plot_color(o.get('k'))
@@ -304,7 +329,14 @@ def _plot_object_svg(o):
         out = f'<line x1="{_plot_num(a[0])}" y1="{_plot_num(a[1])}" x2="{_plot_num(b[0])}" y2="{_plot_num(b[1])}" {common}/>'
         if o.get('ar'):
             out += f'<polygon points="{_plot_arrow(a, b)}" fill="{stroke}" stroke="none"/>'
+        if o.get('ar') == 2:
+            out += f'<polygon points="{_plot_arrow(b, a)}" fill="{stroke}" stroke="none"/>'
         return out
+    if kind == 'p' and o.get('sm') and len(o.get('pts', [])) > 1:
+        closed = bool(o.get('cl'))
+        return f'<path d="{_plot_smooth_path(o["pts"], closed)}" fill="{fill if closed else "none"}" {common}/>'
+    if kind == 'q':
+        return f'<path d="{_plot_quad_path(o["a"], o["b"], float(o.get("bend") or 0))}" fill="none" {common}/>'
     if kind == 'p':
         points = ' '.join(f'{_plot_num(p[0])},{_plot_num(p[1])}' for p in o.get('pts', []))
         tag = 'polygon' if o.get('cl') else 'polyline'

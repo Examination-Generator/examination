@@ -19,10 +19,15 @@ const TOOLS = [
     { id: 'rect', label: 'Rectangle', icon: '▭', help: 'Drag from one corner to the opposite corner.' },
     { id: 'circle', label: 'Compass', icon: '◯', help: 'Drag from the centre to set the radius.' },
     { id: 'angle', label: 'Protractor', icon: '∠', help: 'Click the vertex, then a point on each arm. The angle is measured for you.' },
-    { id: 'point', label: 'Point', icon: '×', help: 'Click to mark a point.' },
+    { id: 'point', label: 'Marker', icon: '×', help: 'Click to place a marker (it is named A, B, C… automatically).' },
+    { id: 'join', label: 'Join points', icon: '⌒', help: 'Click markers or corners in order, then join them with straight lines or a smooth curve. Double-click or Enter to finish.' },
+    { id: 'dimension', label: 'Dimension', icon: '⟷', help: 'Click two points to add a dimension line with the measured length (to scale when a scale is set).' },
     { id: 'label', label: 'Label', icon: 'A', help: 'Type the label below, then click where it should go.' },
     { id: 'measure', label: 'Measure', icon: '↔', help: 'Click two points to read the exact distance and angle.' },
 ];
+
+const UNIT_MM = { mm: 1, cm: 10, m: 1000, km: 1000000 };
+const dedupeLast = points => (points.length > 1 && Math.hypot(points[points.length - 1][0] - points[points.length - 2][0], points[points.length - 1][1] - points[points.length - 2][1]) < 0.01 ? points.slice(0, -1) : points);
 
 const translate = (o, dx, dy) => {
     const copy = JSON.parse(JSON.stringify(o));
@@ -94,6 +99,18 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
     const [tab, setTab] = useState('construct');
     const [message, setMessage] = useState('');
     const dragRef = useRef(null);
+    const [scaleOn, setScaleOn] = useState(false);
+    const [ratio, setRatio] = useState('100');
+    const [unit, setUnit] = useState('m');
+    const [lengthMode, setLengthMode] = useState('paper');
+    const [autoMeasure, setAutoMeasure] = useState(false);
+    const [autoProtract, setAutoProtract] = useState(false);
+    const [snapObj, setSnapObj] = useState(true);
+    const [autoName, setAutoName] = useState(true);
+    const [joinMode, setJoinMode] = useState('straight');
+    const [joinClose, setJoinClose] = useState(false);
+    const [joinPts, setJoinPts] = useState([]);
+    const [dimPts, setDimPts] = useState([]);
 
     // ---- history --------------------------------------------------------------------------------------------------
     const commit = useCallback(next => { setPast(p => [...p, objects]); setFuture([]); setObjects(next); }, [objects]);
@@ -102,7 +119,7 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
     const redo = () => { if (!future.length) return; setPast(p => [...p, objects]); setObjects(future[0]); setFuture(future.slice(1)); setSelected(null); };
     const deleteSelected = useCallback(() => { if (selected === null) return; commit(objects.filter((_, i) => i !== selected)); setSelected(null); }, [selected, commit, objects]);
 
-    const resetTemp = () => { setDraft(null); setPolyPts([]); setAnglePts([]); setMeasurePts([]); dragRef.current = null; };
+    const resetTemp = () => { setDraft(null); setPolyPts([]); setAnglePts([]); setMeasurePts([]); setJoinPts([]); setDimPts([]); dragRef.current = null; };
     const chooseTool = id => { resetTemp(); setTool(id); if (id !== 'select') setSelected(null); };
 
     useEffect(() => {
@@ -112,6 +129,7 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
             if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); deleteSelected(); }
             else if (event.key === 'Escape') { resetTemp(); setSelected(null); }
             else if (event.key === 'Enter' && tool === 'poly') finishPoly();
+            else if (event.key === 'Enter' && tool === 'join') finishJoin();
             else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(); }
         };
         window.addEventListener('keydown', onKey);
@@ -128,6 +146,10 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
         return [p.x, p.y];
     };
     const snapPoint = ([x, y], shiftFrom = null, shift = false) => {
+        if (snapObj && tool !== 'select' && tool !== 'label' && !shift) {
+            const hit = nearestPoint([x, y]);
+            if (hit) return hit;
+        }
         let px = x; let py = y;
         if (shift && shiftFrom) {
             const dx = px - shiftFrom[0]; const dy = -(py - shiftFrom[1]);
@@ -143,10 +165,108 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
     const angleOf = (a, b) => { const deg = toDegrees(Math.atan2(-(b[1] - a[1]), b[0] - a[0])); return (deg + 360) % 360; };
     const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
+    // ---- scale, snapping to existing points, automatic measurement ---------------------------------------------------
+    const ratioN = Math.max(1e-9, num(ratio, 1));
+    const unitMm = UNIT_MM[unit];
+    const realOf = mm => (mm * ratioN) / unitMm;
+    const fmtReal = mm => { const v = realOf(mm); return `${formatNumber(round(v, v >= 100 ? 1 : v >= 1 ? 2 : 3))} ${unit}`; };
+    const fmtLen = mm => (scaleOn ? fmtReal(mm) : `${formatNumber(round(mm, 1))} mm`);
+    const toPaperMm = value => (scaleOn && lengthMode === 'real' ? (value * unitMm) / ratioN : value);
+    const lenUnit = scaleOn && lengthMode === 'real' ? unit : 'mm';
+
+    const pointsOf = list => {
+        const out = [];
+        list.forEach(o => {
+            if (o.a && o.b) out.push(o.a, o.b);
+            if (o.pts) out.push(...o.pts);
+            if (['m', 'c', 'a'].includes(o.t)) out.push([o.x, o.y]);
+            if (o.t === 'r') out.push([o.x, o.y], [o.x + o.wd, o.y], [o.x, o.y + o.ht], [o.x + o.wd, o.y + o.ht]);
+        });
+        return out;
+    };
+    const nearestPoint = raw => {
+        let best = null; let bestD = Math.max(1.5, 8 / zoom);
+        pointsOf(objects).forEach(q => { const d = Math.hypot(q[0] - raw[0], q[1] - raw[1]); if (d < bestD) { bestD = d; best = q; } });
+        return best ? [best[0], best[1]] : null;
+    };
+    const nextName = () => {
+        const count = objects.filter(o => o.t === 'm').length;
+        const letter = String.fromCharCode(65 + (count % 26));
+        return count >= 26 ? `${letter}${Math.floor(count / 26)}` : letter;
+    };
+
+    const angleBetween = (v, a, b) => { const diff = Math.abs(angleOf(v, a) - angleOf(v, b)); return diff > 180 ? 360 - diff : diff; };
+    // Far ends of existing lines/curves/polygon sides that meet at vertex v.
+    const attached = v => {
+        const out = [];
+        const near = q => Math.hypot(q[0] - v[0], q[1] - v[1]) < 0.8;
+        objects.forEach(o => {
+            if (o.t === 'l' || o.t === 'q') { if (near(o.a)) out.push(o.b); if (near(o.b)) out.push(o.a); }
+            else if (o.t === 'p') {
+                const n = o.pts.length;
+                o.pts.forEach((q, i) => {
+                    if (!near(q)) return;
+                    const prev = i > 0 ? o.pts[i - 1] : (o.cl ? o.pts[n - 1] : null);
+                    const next = i < n - 1 ? o.pts[i + 1] : (o.cl ? o.pts[0] : null);
+                    if (prev) out.push(prev);
+                    if (next) out.push(next);
+                });
+            }
+        });
+        return out;
+    };
+    // Every angle formed where the new shape's sides meet each other or existing lines.
+    const anglePairs = (pts, closed = false) => {
+        const pairs = []; const n = pts.length;
+        pts.forEach((v, i) => {
+            const prev = i > 0 ? pts[i - 1] : (closed ? pts[n - 1] : null);
+            const next = i < n - 1 ? pts[i + 1] : (closed ? pts[0] : null);
+            const mine = [prev, next].filter(q => q && dist(q, v) > 0.3);
+            if (mine.length === 2) pairs.push([v, mine[0], mine[1]]);
+            attached(v).forEach(o => { if (dist(o, v) > 0.3) mine.forEach(m => pairs.push([v, o, m])); });
+        });
+        return pairs.filter(([v, a, b]) => { const ang = angleBetween(v, a, b); return ang > 0.5 && ang < 179.5; }).slice(0, 8);
+    };
+    const arcFor = (v, a, b, col = '#b45309') => {
+        const a1 = angleOf(v, a); const a2 = angleOf(v, b);
+        const ccw = (a2 - a1 + 360) % 360;
+        const [start, size] = ccw <= 180 ? [a1, ccw] : [a2, 360 - ccw];
+        const r = Math.max(3, Math.min(8, Math.min(dist(v, a), dist(v, b)) * 0.3));
+        const mid = start + size / 2;
+        return [
+            { t: 'a', x: v[0], y: v[1], r, s: start, e: start + size, k: col, w: 0.3 },
+            { t: 't', x: v[0] + (r + 4) * Math.cos(toRadians(mid)), y: v[1] - (r + 4) * Math.sin(toRadians(mid)), s: `${round(size, 1)}°`, z: 3, k: col },
+        ];
+    };
+    const dimLabel = (a, b) => {
+        const ang = angleOf(a, b);
+        const rot = ((((ang + 90) % 180) + 180) % 180) - 90;
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        return { t: 't', x: mid[0] - 3 * Math.sin(toRadians(rot)), y: mid[1] - 3 * Math.cos(toRadians(rot)), s: fmtLen(dist(a, b)), z: 3, rot, k: color };
+    };
+    const annotate = (pts, closed = false) => {
+        const list = []; const n = pts.length;
+        if (autoMeasure) for (let i = 0; i < (closed ? n : n - 1); i += 1) list.push(dimLabel(pts[i], pts[(i + 1) % n]));
+        if (autoProtract) anglePairs(pts, closed).forEach(([v, a, b]) => list.push(...arcFor(v, a, b)));
+        return list;
+    };
+
     // ---- pointer handling ----------------------------------------------------------------------------------------
-    const finishPoly = () => {
-        if (polyPts.length >= 2) add([{ t: 'p', pts: polyPts, cl: polyPts.length > 2 ? 1 : 0, ...style() }]);
+    const finishPoly = (pts = polyPts) => {
+        if (pts.length >= 2) {
+            const closed = pts.length > 2;
+            add([{ t: 'p', pts, cl: closed ? 1 : 0, ...style() }, ...annotate(pts, closed)]);
+        }
         setPolyPts([]); setDraft(null);
+    };
+    const finishJoin = (pts = joinPts) => {
+        if (pts.length >= 2) {
+            const closed = joinClose && pts.length > 2;
+            if (joinMode === 'curve' && pts.length === 2) add([{ t: 'q', a: pts[0], b: pts[1], bend: 10, ...style() }]);
+            else if (joinMode === 'curve') add([{ t: 'p', pts, sm: 1, cl: closed ? 1 : 0, ...style() }]);
+            else add([{ t: 'p', pts, cl: closed ? 1 : 0, ...style() }, ...annotate(pts, closed)]);
+        }
+        setJoinPts([]);
     };
 
     const onPointerDown = event => {
@@ -168,7 +288,15 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
         else if (tool === 'rect') setDraft({ t: 'r', x: p[0], y: p[1], wd: 0, ht: 0, start: p, ...style() });
         else if (tool === 'circle') setDraft({ t: 'c', x: p[0], y: p[1], r: 0, ...style() });
         else if (tool === 'poly') setPolyPts(points => [...points, p]);
-        else if (tool === 'point') add([{ t: 'm', x: p[0], y: p[1], ...style() }]);
+        else if (tool === 'point') add([{ t: 'm', x: p[0], y: p[1], ...style() }, ...(autoName ? [{ t: 't', x: p[0] + 2.8, y: p[1] - 2.8, s: nextName(), z: labelSize, k: color, i: 1 }] : [])]);
+        else if (tool === 'join') setJoinPts(points => [...points, p]);
+        else if (tool === 'dimension') {
+            if (dimPts.length === 1) {
+                const a = dimPts[0];
+                if (dist(a, p) > 0.3) add([{ t: 'l', a, b: p, ar: 2, w: 0.3, k: color }, dimLabel(a, p)]);
+                setDimPts([]);
+            } else setDimPts([p]);
+        }
         else if (tool === 'label') { add([{ t: 't', x: p[0], y: p[1], s: labelText || 'A', z: labelSize, k: color }]); }
         else if (tool === 'angle') {
             const points = [...anglePts, p];
@@ -194,7 +322,7 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
     const onPointerMove = event => {
         const raw = toMm(event);
         const shift = event.shiftKey;
-        const base = draft && draft.t === 'l' ? draft.a : (tool === 'poly' && polyPts.length ? polyPts[polyPts.length - 1] : (tool === 'angle' && anglePts.length ? anglePts[anglePts.length - 1] : null));
+        const base = draft && draft.t === 'l' ? draft.a : (tool === 'poly' && polyPts.length ? polyPts[polyPts.length - 1] : (tool === 'angle' && anglePts.length ? anglePts[anglePts.length - 1] : (tool === 'join' && joinPts.length ? joinPts[joinPts.length - 1] : null)));
         const p = snapPoint(raw, base, shift);
         setCursor(p);
         const drag = dragRef.current;
@@ -217,16 +345,26 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
         if (!draft) return;
         const { start, ...clean } = draft;
         const valid = (draft.t === 'l' && dist(draft.a, draft.b) > 0.3) || (draft.t === 'r' && draft.wd > 0.3 && draft.ht > 0.3) || (draft.t === 'c' && draft.r > 0.3);
-        if (valid) add([clean]);
+        if (valid) add([clean, ...(draft.t === 'l' ? annotate([draft.a, draft.b]) : [])]);
         setDraft(null);
     };
 
     // ---- live readout ------------------------------------------------------------------------------------------------
     let readout = cursor ? `x ${formatNumber(round(cursor[0]))} mm, y ${formatNumber(mathY(cursor[1]))} mm` : 'Move over the paper';
-    if (draft && draft.t === 'l') readout += `  |  length ${round(dist(draft.a, draft.b), 1)} mm (${round(dist(draft.a, draft.b) / 10, 2)} cm), angle ${round(angleOf(draft.a, draft.b), 1)}°`;
-    if (draft && draft.t === 'c') readout += `  |  radius ${round(draft.r, 1)} mm`;
+    if (draft && draft.t === 'l') readout += `  |  length ${round(dist(draft.a, draft.b), 1)} mm${scaleOn ? ` = ${fmtReal(dist(draft.a, draft.b))}` : ''}, bearing ${round(angleOf(draft.a, draft.b), 1)}°`;
+    if (draft && draft.t === 'c') readout += `  |  radius ${round(draft.r, 1)} mm${scaleOn ? ` = ${fmtReal(draft.r)}` : ''}`;
     if (draft && draft.t === 'r') readout += `  |  ${round(draft.wd, 1)} × ${round(draft.ht, 1)} mm`;
-    if (tool === 'poly' && polyPts.length && cursor) readout += `  |  segment ${round(dist(polyPts[polyPts.length - 1], cursor), 1)} mm`;
+    if (tool === 'poly' && polyPts.length && cursor) readout += `  |  segment ${round(dist(polyPts[polyPts.length - 1], cursor), 1)} mm${scaleOn ? ` = ${fmtReal(dist(polyPts[polyPts.length - 1], cursor))}` : ''}`;
+    if (tool === 'join' && joinPts.length && cursor) readout += `  |  segment ${round(dist(joinPts[joinPts.length - 1], cursor), 1)} mm${scaleOn ? ` = ${fmtReal(dist(joinPts[joinPts.length - 1], cursor))}` : ''}`;
+    if (tool === 'dimension' && dimPts.length && cursor) readout += `  |  ${round(dist(dimPts[0], cursor), 1)} mm${scaleOn ? ` = ${fmtReal(dist(dimPts[0], cursor))}` : ''}`;
+    // Automatic protractor: every angle formed by the line being drawn with the lines it meets.
+    const liveAngles = (() => {
+        if (draft && draft.t === 'l') return anglePairs([draft.a, draft.b]);
+        if (tool === 'poly' && polyPts.length && cursor) return anglePairs([...polyPts, cursor]);
+        if (tool === 'join' && joinPts.length && cursor) return anglePairs([...joinPts, cursor]);
+        return [];
+    })();
+    if (liveAngles.length) readout += `  |  angle ${liveAngles.map(([v, a, b]) => `${round(angleBetween(v, a, b), 1)}°`).join(', ')}`;
     if (tool === 'angle' && anglePts.length === 2 && cursor) {
         const diff = Math.abs(angleOf(anglePts[0], anglePts[1]) - angleOf(anglePts[0], cursor));
         readout += `  |  angle ${round(diff > 180 ? 360 - diff : diff, 1)}°`;
@@ -237,6 +375,21 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
     const overlayItems = [];
     if (draft) overlayItems.push(renderPlotObject(draft, 'draft', { opacity: 0.8 }));
     if (polyPts.length) overlayItems.push(renderPlotObject({ t: 'p', pts: cursor ? [...polyPts, cursor] : polyPts, ...style(), d: 1 }, 'polydraft', { opacity: 0.8 }));
+    if (joinPts.length) {
+        const jp = cursor ? [...joinPts, cursor] : joinPts;
+        const curved = joinMode === 'curve' && jp.length > 1;
+        overlayItems.push(renderPlotObject(jp.length === 2 && curved ? { t: 'q', a: jp[0], b: jp[1], bend: 10, ...style() } : { t: 'p', pts: jp, sm: curved && jp.length > 2 ? 1 : 0, ...style(), d: 1 }, 'joindraft', { opacity: 0.8 }));
+        joinPts.forEach((pt, index) => overlayItems.push(<circle key={`jp${index}`} cx={pt[0]} cy={pt[1]} r="1" fill="#f59e0b" />));
+    }
+    if (dimPts.length && cursor) {
+        overlayItems.push(<line key="dl" x1={dimPts[0][0]} y1={dimPts[0][1]} x2={cursor[0]} y2={cursor[1]} stroke="#db2777" strokeWidth="0.3" strokeDasharray="1.5 1" />);
+        overlayItems.push(<circle key="dp" cx={dimPts[0][0]} cy={dimPts[0][1]} r="1" fill="#db2777" />);
+    }
+    liveAngles.forEach(([v, a, b], index) => {
+        const [arc, label] = arcFor(v, a, b, '#d97706');
+        overlayItems.push(renderPlotObject(arc, `la${index}`, { pointerEvents: 'none' }));
+        overlayItems.push(renderPlotObject({ ...label, b: 1 }, `lt${index}`, { pointerEvents: 'none' }));
+    });
     anglePts.forEach((pt, index) => overlayItems.push(<circle key={`ap${index}`} cx={pt[0]} cy={pt[1]} r="0.9" fill="#f59e0b" />));
     if (anglePts.length >= 1 && cursor) {
         overlayItems.push(<line key="ar1" x1={anglePts[0][0]} y1={anglePts[0][1]} x2={(anglePts[1] || cursor)[0]} y2={(anglePts[1] || cursor)[1]} stroke="#f59e0b" strokeWidth="0.4" />);
@@ -248,11 +401,14 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
         const o = objects[selected];
         overlayItems.push(renderPlotObject({ ...o, k: '#f59e0b', w: (o.w || 0.4) + 1.4, d: 0, f: undefined }, 'selected', { opacity: 0.35, pointerEvents: 'none' }));
     }
-    if (cursor && tool !== 'select') overlayItems.push(<circle key="cur" cx={cursor[0]} cy={cursor[1]} r="0.7" fill="none" stroke="#2563eb" strokeWidth="0.3" pointerEvents="none" />);
+    if (cursor && tool !== 'select') {
+        const snapped = snapObj && tool !== 'label' && pointsOf(objects).some(q => Math.hypot(q[0] - cursor[0], q[1] - cursor[1]) < 0.01);
+        overlayItems.push(<circle key="cur" cx={cursor[0]} cy={cursor[1]} r={snapped ? 1.8 : 0.7} fill="none" stroke={snapped ? '#f59e0b' : '#2563eb'} strokeWidth={snapped ? 0.5 : 0.3} pointerEvents="none" />);
+    }
 
     const decorate = (o, index) => (
         <g key={index} data-i={index} style={{ cursor: tool === 'select' ? 'move' : 'crosshair' }}>
-            {tool === 'select' && ['l', 'p', 'a', 'c', 'm'].includes(o.t) && renderPlotObject({ ...o, k: 'rgba(0,0,0,0)', w: 3.2, d: 0, f: undefined }, 'hit')}
+            {tool === 'select' && ['l', 'p', 'a', 'c', 'm', 'q'].includes(o.t) && renderPlotObject({ ...o, k: 'rgba(0,0,0,0)', w: 3.2, d: 0, f: undefined }, 'hit')}
             {renderPlotObject(o, 'o')}
         </g>
     );
@@ -271,18 +427,18 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
 
     const P = (x, y) => [num(x), H - num(y)];
     const addRuler = () => {
-        const a = P(ruler.x, ruler.y); const len = num(ruler.len); const ang = num(ruler.ang);
+        const a = P(ruler.x, ruler.y); const len = toPaperMm(num(ruler.len)); const ang = num(ruler.ang);
         const b = [a[0] + len * Math.cos(toRadians(ang)), a[1] - len * Math.sin(toRadians(ang))];
         const list = [{ t: 'l', a, b, ...(ruler.arrow ? { ar: 1 } : {}), ...style() }];
         if (ruler.label) {
             const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-            list.push({ t: 't', x: mid[0] - 3.5 * Math.sin(toRadians(ang)), y: mid[1] - 3.5 * Math.cos(toRadians(ang)), s: `${formatNumber(round(len, 2))} mm`, z: 3, rot: ((ang + 90) % 180) - 90 });
+            list.push({ t: 't', x: mid[0] - 3.5 * Math.sin(toRadians(ang)), y: mid[1] - 3.5 * Math.cos(toRadians(ang)), s: fmtLen(len), z: 3, rot: ((ang + 90) % 180) - 90 });
         }
         add(list);
     };
-    const addAngle = () => add(generateAngle(P(prot.x, prot.y), num(prot.len), num(prot.start), num(prot.size), color));
+    const addAngle = () => add(generateAngle(P(prot.x, prot.y), toPaperMm(num(prot.len)), num(prot.start), num(prot.size), color));
     const addCompass = () => {
-        const c = P(compass.x, compass.y); const r = num(compass.r); const from = num(compass.from); const to = num(compass.to);
+        const c = P(compass.x, compass.y); const r = toPaperMm(num(compass.r)); const from = num(compass.from); const to = num(compass.to);
         if (r <= 0) return;
         const list = [];
         if (Math.abs(to - from) >= 360) list.push({ t: 'c', x: c[0], y: c[1], r, ...style() });
@@ -294,7 +450,7 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
         if (!sel || sel.t !== 'l') { setMessage('Select a straight line first.'); return; }
         const origin = perp.end === 'a' ? sel.a : sel.b;
         const ang = angleOf(sel.a, sel.b) + 90;
-        const len = num(perp.len);
+        const len = toPaperMm(num(perp.len));
         const end = [origin[0] + len * Math.cos(toRadians(ang)), origin[1] - len * Math.sin(toRadians(ang))];
         const along = perp.end === 'a' ? angleOf(sel.b, sel.a) : angleOf(sel.a, sel.b);
         const mark = 3; const u = [Math.cos(toRadians(along)), -Math.sin(toRadians(along))]; const v = [Math.cos(toRadians(ang)), -Math.sin(toRadians(ang))];
@@ -304,20 +460,34 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
     };
     const addParallel = () => {
         if (!sel || sel.t !== 'l') { setMessage('Select a straight line first.'); return; }
-        const ang = angleOf(sel.a, sel.b) + 90; const d = num(perp.offset);
+        const ang = angleOf(sel.a, sel.b) + 90; const d = toPaperMm(num(perp.offset));
         const dx = d * Math.cos(toRadians(ang)); const dy = -d * Math.sin(toRadians(ang));
         add([{ ...sel, a: [sel.a[0] + dx, sel.a[1] + dy], b: [sel.b[0] + dx, sel.b[1] + dy] }]);
         setMessage('');
     };
     const addPolygon = () => {
-        const n = Math.max(3, Math.min(24, Math.round(num(poly.n, 5)))); const c = P(poly.x, poly.y); const r = num(poly.r); const rot = num(poly.rot);
+        const n = Math.max(3, Math.min(24, Math.round(num(poly.n, 5)))); const c = P(poly.x, poly.y); const r = toPaperMm(num(poly.r)); const rot = num(poly.rot);
         const pts = Array.from({ length: n }, (_, i) => [c[0] + r * Math.cos(toRadians(rot + (360 * i) / n)), c[1] - r * Math.sin(toRadians(rot + (360 * i) / n))]);
         add([{ t: 'p', pts, cl: 1, ...style() }]);
+    };
+    const [sbar, setSbar] = useState({ x: '20', y: '15', len: '50' });
+    const addScaleBar = () => {
+        if (!scaleOn) { setMessage('Turn on "To scale" first.'); return; }
+        const a = P(sbar.x, sbar.y); const len = num(sbar.len); const barMm = (len * unitMm) / ratioN;
+        if (!(barMm > 0)) return;
+        const list = [{ t: 'l', a, b: [a[0] + barMm, a[1]], w: 0.5, k: '#111' }];
+        [0, 0.5, 1].forEach(f => {
+            const x = a[0] + barMm * f;
+            list.push({ t: 'l', a: [x, a[1] - 1.5], b: [x, a[1] + 1.5], w: 0.4 });
+            list.push({ t: 't', x, y: a[1] + 4.5, s: f === 0 ? '0' : `${formatNumber(round(len * f, 3))}${f === 1 ? ` ${unit}` : ''}`, z: 3 });
+        });
+        list.push({ t: 't', x: a[0] + barMm / 2, y: a[1] - 4.5, s: `Scale 1 : ${formatNumber(round(ratioN, 3))}`, z: 3 });
+        add(list); setMessage('');
     };
     const addMeasureLabel = () => {
         if (!measured) return;
         const [a, b] = measurePts;
-        add([{ t: 't', x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 - 3, s: `${round(measured.d, 1)} mm`, z: 3, k: color }]);
+        add([{ t: 't', x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 - 3, s: fmtLen(measured.d), z: 3, k: color }]);
     };
 
     // ---- plotting ---------------------------------------------------------------------------------------------------------
@@ -423,13 +593,41 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
                     </div>
                 </div>
 
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-gray-200 bg-white px-4 py-1.5 text-xs">
+                    <label className="flex items-center gap-1 font-semibold"><input type="checkbox" checked={scaleOn} onChange={event => setScaleOn(event.target.checked)} />To scale</label>
+                    {scaleOn && (
+                        <span className="flex flex-wrap items-center gap-1">
+                            1 :
+                            <input type="number" min="0" step="any" value={ratio} onChange={event => setRatio(event.target.value)} className="w-20 rounded border px-1 py-0.5" title="Scale ratio (real size : paper size)" />
+                            <span className="text-gray-400">or</span> 1 cm =
+                            <input type="number" min="0" step="any" value={formatNumber(round((10 * ratioN) / unitMm, 4))} onChange={event => { const v = num(event.target.value, 0); if (v > 0) setRatio(String((v * unitMm) / 10)); }} className="w-20 rounded border px-1 py-0.5" title="Real length shown by 1 cm of paper" />
+                            <select value={unit} onChange={event => setUnit(event.target.value)} className="rounded border px-1 py-0.5">
+                                {Object.keys(UNIT_MM).map(u => <option key={u} value={u}>{u}</option>)}
+                            </select>
+                        </span>
+                    )}
+                    <label className="flex items-center gap-1" title="Write the measured length on every line you draw"><input type="checkbox" checked={autoMeasure} onChange={event => setAutoMeasure(event.target.checked)} />Auto-measure</label>
+                    <label className="flex items-center gap-1" title="Mark and write the angle wherever the line you draw meets another line"><input type="checkbox" checked={autoProtract} onChange={event => setAutoProtract(event.target.checked)} />Auto-protract</label>
+                    <label className="flex items-center gap-1" title="Snap to markers, line ends and corners"><input type="checkbox" checked={snapObj} onChange={event => setSnapObj(event.target.checked)} />Snap to points</label>
+                    <label className="flex items-center gap-1"><input type="checkbox" checked={autoName} onChange={event => setAutoName(event.target.checked)} />Name markers A, B, C…</label>
+                    {tool === 'join' && (
+                        <span className="flex items-center gap-2 rounded bg-amber-50 px-2 py-0.5">
+                            Join with
+                            <label className="flex items-center gap-1"><input type="radio" checked={joinMode === 'straight'} onChange={() => setJoinMode('straight')} />straight lines</label>
+                            <label className="flex items-center gap-1"><input type="radio" checked={joinMode === 'curve'} onChange={() => setJoinMode('curve')} />curve</label>
+                            <label className="flex items-center gap-1"><input type="checkbox" checked={joinClose} onChange={event => setJoinClose(event.target.checked)} />close shape</label>
+                            {joinPts.length > 1 && <button type="button" onClick={() => finishJoin()} className="rounded bg-emerald-600 px-2 py-0.5 text-white">Finish</button>}
+                        </span>
+                    )}
+                </div>
+
                 <div className="grid min-h-0 flex-1 gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_340px]">
                     <div className="flex min-h-0 flex-col">
                         <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-gray-300 bg-gray-100 p-2" style={{ maxHeight: '66vh' }}>
                             <div style={{ width: W * zoom + 4, touchAction: 'none' }}>
                                 <PlotSvg svgRef={svgRef} widthCm={graphBoxesX} heightCm={graphBoxesY} grid={grid} objects={objects}
                                     cssWidth={W * zoom + 4} cssHeight={H * zoom + 4} decorate={decorate} overlay={overlayItems}
-                                    svgProps={{ onPointerDown, onPointerMove, onPointerUp, onPointerLeave: () => setCursor(null), onDoubleClick: () => { if (tool === 'poly') { setPolyPts(points => points.slice(0, -1)); setTimeout(finishPoly, 0); } }, style: { display: 'block', background: '#fff', border: `2px solid ${grid ? '#15803d' : '#9ca3af'}`, boxSizing: 'border-box', cursor: tool === 'select' ? 'default' : 'crosshair' } }} />
+                                    svgProps={{ onPointerDown, onPointerMove, onPointerUp, onPointerLeave: () => setCursor(null), onDoubleClick: () => { if (tool === 'poly') finishPoly(dedupeLast(polyPts)); else if (tool === 'join') finishJoin(dedupeLast(joinPts)); }, style: { display: 'block', background: '#fff', border: `2px solid ${grid ? '#15803d' : '#9ca3af'}`, boxSizing: 'border-box', cursor: tool === 'select' ? 'default' : 'crosshair' } }} />
                             </div>
                         </div>
                         <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
@@ -438,7 +636,7 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
                         </div>
                         {measured && (
                             <div className="mt-1 flex flex-wrap items-center gap-3 rounded border border-pink-200 bg-pink-50 px-3 py-1.5 text-sm text-pink-900">
-                                Distance <b>{round(measured.d, 2)} mm</b> ({round(measured.d / 10, 3)} cm), angle <b>{round(measured.a, 2)}°</b>,
+                                Distance <b>{round(measured.d, 2)} mm</b> on paper{scaleOn && <> = <b>{fmtReal(measured.d)}</b> real</>}, bearing <b>{round(measured.a, 2)}°</b>,
                                 Δx {round(measurePts[1][0] - measurePts[0][0], 2)} mm, Δy {round(-(measurePts[1][1] - measurePts[0][1]), 2)} mm
                                 <button type="button" onClick={addMeasureLabel} className="rounded bg-pink-600 px-2 py-0.5 text-xs text-white">Place as label</button>
                             </div>
@@ -454,7 +652,14 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
                         </div>
                         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3" style={{ maxHeight: '66vh' }}>
                             {message && <div className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-700">{message}</div>}
-                            <p className="text-[11px] text-gray-500">Positions are in mm from the bottom-left corner of the paper; angles are anticlockwise from east.</p>
+                            <p className="text-[11px] text-gray-500">Positions are in mm on the paper from the bottom-left corner; angles are anticlockwise from east.</p>
+                            {tab === 'construct' && scaleOn && (
+                                <div className="flex items-center gap-3 rounded border border-sky-200 bg-sky-50 px-2 py-1 text-xs text-sky-900">
+                                    Enter lengths as
+                                    <label className="flex items-center gap-1"><input type="radio" checked={lengthMode === 'paper'} onChange={() => setLengthMode('paper')} />paper mm</label>
+                                    <label className="flex items-center gap-1"><input type="radio" checked={lengthMode === 'real'} onChange={() => setLengthMode('real')} />real ({unit})</label>
+                                </div>
+                            )}
 
                             {tab === 'construct' && (
                                 <>
@@ -462,7 +667,7 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
                                         <div className="grid grid-cols-2 gap-2">
                                             <Field label="Start x (mm)" value={ruler.x} onChange={setForm(setRuler, 'x')} />
                                             <Field label="Start y (mm)" value={ruler.y} onChange={setForm(setRuler, 'y')} />
-                                            <Field label="Length (mm)" value={ruler.len} onChange={setForm(setRuler, 'len')} />
+                                            <Field label={`Length (${lenUnit})`} value={ruler.len} onChange={setForm(setRuler, 'len')} />
                                             <Field label="Angle (°)" value={ruler.ang} onChange={setForm(setRuler, 'ang')} />
                                         </div>
                                         <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={ruler.label} onChange={event => setRuler({ ...ruler, label: event.target.checked })} />write the length beside it</label>
@@ -473,7 +678,7 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
                                         <div className="grid grid-cols-2 gap-2">
                                             <Field label="Vertex x (mm)" value={prot.x} onChange={setForm(setProt, 'x')} />
                                             <Field label="Vertex y (mm)" value={prot.y} onChange={setForm(setProt, 'y')} />
-                                            <Field label="Arm length (mm)" value={prot.len} onChange={setForm(setProt, 'len')} />
+                                            <Field label={`Arm length (${lenUnit})`} value={prot.len} onChange={setForm(setProt, 'len')} />
                                             <Field label="First arm angle (°)" value={prot.start} onChange={setForm(setProt, 'start')} />
                                             <Field label="Angle size (°)" value={prot.size} onChange={setForm(setProt, 'size')} className="col-span-2" />
                                         </div>
@@ -483,7 +688,7 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
                                         <div className="grid grid-cols-2 gap-2">
                                             <Field label="Centre x (mm)" value={compass.x} onChange={setForm(setCompass, 'x')} />
                                             <Field label="Centre y (mm)" value={compass.y} onChange={setForm(setCompass, 'y')} />
-                                            <Field label="Radius (mm)" value={compass.r} onChange={setForm(setCompass, 'r')} className="col-span-2" />
+                                            <Field label={`Radius (${lenUnit})`} value={compass.r} onChange={setForm(setCompass, 'r')} className="col-span-2" />
                                             <Field label="Arc from (°)" value={compass.from} onChange={setForm(setCompass, 'from')} />
                                             <Field label="Arc to (°)" value={compass.to} onChange={setForm(setCompass, 'to')} />
                                         </div>
@@ -499,16 +704,25 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
                                                     <option value="a">start of line</option><option value="b">end of line</option>
                                                 </select>
                                             </label>
-                                            <Field label="Length (mm)" value={perp.len} onChange={setForm(setPerp, 'len')} />
+                                            <Field label={`Length (${lenUnit})`} value={perp.len} onChange={setForm(setPerp, 'len')} />
                                         </div>
                                         <button type="button" onClick={addPerpendicular} className={primaryBtn}>Draw perpendicular</button>
-                                        <Field label="Parallel line distance (mm)" value={perp.offset} onChange={setForm(setPerp, 'offset')} />
+                                        <Field label={`Parallel line distance (${lenUnit})`} value={perp.offset} onChange={setForm(setPerp, 'offset')} />
                                         <button type="button" onClick={addParallel} className={primaryBtn}>Draw parallel</button>
+                                    </Section>
+                                    <Section title="Scale bar">
+                                        <p className="text-[11px] text-gray-500">Adds a bar that shows the chosen real length at the current scale.</p>
+                                        <div className="grid grid-cols-3 gap-2">
+                                            <Field label="Left x (mm)" value={sbar.x} onChange={setForm(setSbar, 'x')} />
+                                            <Field label="y (mm)" value={sbar.y} onChange={setForm(setSbar, 'y')} />
+                                            <Field label={`Length (${unit})`} value={sbar.len} onChange={setForm(setSbar, 'len')} />
+                                        </div>
+                                        <button type="button" onClick={addScaleBar} className={primaryBtn}>Add scale bar</button>
                                     </Section>
                                     <Section title="Regular polygon">
                                         <div className="grid grid-cols-2 gap-2">
                                             <Field label="Sides" value={poly.n} onChange={setForm(setPoly, 'n')} />
-                                            <Field label="Radius (mm)" value={poly.r} onChange={setForm(setPoly, 'r')} />
+                                            <Field label={`Radius (${lenUnit})`} value={poly.r} onChange={setForm(setPoly, 'r')} />
                                             <Field label="Centre x (mm)" value={poly.x} onChange={setForm(setPoly, 'x')} />
                                             <Field label="Centre y (mm)" value={poly.y} onChange={setForm(setPoly, 'y')} />
                                             <Field label="Rotation (°)" value={poly.rot} onChange={setForm(setPoly, 'rot')} className="col-span-2" />
@@ -592,7 +806,7 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
                                 sel ? (
                                     <div className="space-y-2">
                                         <div className="flex items-center justify-between text-sm font-semibold text-gray-700">
-                                            {{ l: 'Line', p: sel.cl ? 'Polygon' : 'Polyline', r: 'Rectangle', c: 'Circle', a: 'Arc', t: 'Label', m: 'Point' }[sel.t]}
+                                            {{ l: 'Line', p: sel.sm ? 'Curve' : (sel.cl ? 'Polygon' : 'Polyline'), q: 'Curve', r: 'Rectangle', c: 'Circle', a: 'Arc', t: 'Label', m: 'Marker' }[sel.t]}
                                             <span className="flex gap-1">
                                                 <button type="button" onClick={duplicateSelected} className="rounded border bg-white px-2 py-0.5 text-xs">Duplicate</button>
                                                 <button type="button" onClick={deleteSelected} className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-700">Delete</button>
@@ -604,23 +818,28 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
                                                 <CommitNum label="Start y (mm)" value={mathY(sel.a[1])} onCommit={v => patchSelected({ a: [sel.a[0], H - v] })} />
                                                 <CommitNum label="End x (mm)" value={round(sel.b[0])} onCommit={v => patchSelected({ b: [v, sel.b[1]] })} />
                                                 <CommitNum label="End y (mm)" value={mathY(sel.b[1])} onCommit={v => patchSelected({ b: [sel.b[0], H - v] })} />
-                                                <CommitNum label="Length (mm)" value={round(dist(sel.a, sel.b), 2)} onCommit={v => { const ang = angleOf(sel.a, sel.b); patchSelected({ b: [sel.a[0] + v * Math.cos(toRadians(ang)), sel.a[1] - v * Math.sin(toRadians(ang))] }); }} />
+                                                <CommitNum label={`Length (${lenUnit})`} value={round(dist(sel.a, sel.b), 2)} onCommit={v => { const ang = angleOf(sel.a, sel.b); patchSelected({ b: [sel.a[0] + v * Math.cos(toRadians(ang)), sel.a[1] - v * Math.sin(toRadians(ang))] }); }} />
                                                 <CommitNum label="Angle (°)" value={round(angleOf(sel.a, sel.b), 2)} onCommit={v => { const len = dist(sel.a, sel.b); patchSelected({ b: [sel.a[0] + len * Math.cos(toRadians(v)), sel.a[1] - len * Math.sin(toRadians(v))] }); }} />
-                                                <label className="col-span-2 flex items-center gap-1 text-xs"><input type="checkbox" checked={!!sel.ar} onChange={event => patchSelected({ ar: event.target.checked ? 1 : 0 })} />arrow head</label>
+                                                {scaleOn && <CommitNum label={`Length (${unit}, to scale)`} value={round(realOf(dist(sel.a, sel.b)), 3)} onCommit={v => { const ang = angleOf(sel.a, sel.b); const len = (v * unitMm) / ratioN; patchSelected({ b: [sel.a[0] + len * Math.cos(toRadians(ang)), sel.a[1] - len * Math.sin(toRadians(ang))] }); }} className="col-span-2" />}
+                                                <label className="col-span-2 text-[11px] font-semibold text-gray-600">Arrow heads
+                                                    <select value={sel.ar || 0} onChange={event => patchSelected({ ar: Number(event.target.value) })} className="mt-0.5 w-full rounded border px-1 py-1 text-sm font-normal">
+                                                        <option value={0}>none</option><option value={1}>at the end</option><option value={2}>both ends</option>
+                                                    </select>
+                                                </label>
                                             </div>
                                         )}
                                         {sel.t === 'c' && (
                                             <div className="grid grid-cols-2 gap-2">
                                                 <CommitNum label="Centre x (mm)" value={round(sel.x)} onCommit={v => patchSelected({ x: v })} />
                                                 <CommitNum label="Centre y (mm)" value={mathY(sel.y)} onCommit={v => patchSelected({ y: H - v })} />
-                                                <CommitNum label="Radius (mm)" value={round(sel.r)} onCommit={v => patchSelected({ r: Math.max(0.1, v) })} className="col-span-2" />
+                                                <CommitNum label={`Radius (${lenUnit})`} value={round(sel.r)} onCommit={v => patchSelected({ r: Math.max(0.1, v) })} className="col-span-2" />
                                             </div>
                                         )}
                                         {sel.t === 'a' && (
                                             <div className="grid grid-cols-2 gap-2">
                                                 <CommitNum label="Centre x (mm)" value={round(sel.x)} onCommit={v => patchSelected({ x: v })} />
                                                 <CommitNum label="Centre y (mm)" value={mathY(sel.y)} onCommit={v => patchSelected({ y: H - v })} />
-                                                <CommitNum label="Radius (mm)" value={round(sel.r)} onCommit={v => patchSelected({ r: Math.max(0.1, v) })} />
+                                                <CommitNum label={`Radius (${lenUnit})`} value={round(sel.r)} onCommit={v => patchSelected({ r: Math.max(0.1, v) })} />
                                                 <span />
                                                 <CommitNum label="From (°)" value={round(sel.s)} onCommit={v => patchSelected({ s: v })} />
                                                 <CommitNum label="To (°)" value={round(sel.e)} onCommit={v => patchSelected({ e: v })} />
@@ -640,7 +859,19 @@ function GraphEditor({ onClose, onSave, section, graphBoxesX, setGraphBoxesX, gr
                                                 <CommitNum label="y (mm)" value={mathY(sel.y)} onCommit={v => patchSelected({ y: H - v })} />
                                             </div>
                                         )}
-                                        {sel.t === 'p' && <p className="text-xs text-gray-600">{sel.pts.length} points. Drag it to move; use Duplicate to copy.</p>}
+                                        {sel.t === 'q' && (
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <CommitNum label="Bend (mm, ± flips side)" value={round(sel.bend || 0)} onCommit={v => patchSelected({ bend: v })} className="col-span-2" />
+                                                <p className="col-span-2 text-[11px] text-gray-500">Chord length {fmtLen(dist(sel.a, sel.b))}. Drag to move the whole curve.</p>
+                                            </div>
+                                        )}
+                                        {sel.t === 'p' && (
+                                            <div className="space-y-1 text-xs text-gray-600">
+                                                <p>{sel.pts.length} points. Drag it to move; use Duplicate to copy.</p>
+                                                <label className="flex items-center gap-1"><input type="checkbox" checked={!!sel.sm} onChange={event => patchSelected({ sm: event.target.checked ? 1 : 0 })} />smooth curve through the points</label>
+                                                <label className="flex items-center gap-1"><input type="checkbox" checked={!!sel.cl} onChange={event => patchSelected({ cl: event.target.checked ? 1 : 0 })} />closed shape</label>
+                                            </div>
+                                        )}
                                         {sel.t === 't' && (
                                             <div className="grid grid-cols-2 gap-2">
                                                 <Field label="Text" type="text" value={sel.s} onChange={value => patchSelected({ s: value })} className="col-span-2" />

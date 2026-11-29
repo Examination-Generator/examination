@@ -5,6 +5,8 @@ import React from 'react';
 //   l line {a:[x,y], b:[x,y], ar:1 arrow}   p polyline/polygon {pts, cl:1 closed, f fill}   r rect {x,y,wd,ht,f}
 //   c circle {x,y,r,f}                      a arc {x,y,r,s,e} (degrees, anticlockwise, 0 = east)
 //   t text {x,y,s,z size,an: 's'|'m'|'e',rot,i italic,b bold}   m point marker {x,y}
+//   p with sm:1 is a smooth curve through its points; q quadratic curve {a, b, bend} (bend = sag of the curve in mm)
+//   l with ar:2 has arrow heads at both ends (dimension lines)
 //   Common: k colour, w stroke width (mm), d 1 = dashed.
 // django_backend/api/process_text.py (render_plot_token) draws exactly the same SVG for printing.
 
@@ -52,6 +54,31 @@ const arrowPoints = (a, b) => {
     return `${round2(b[0])},${round2(b[1])} ${round2(back[0] - uy * 0.9)},${round2(back[1] + ux * 0.9)} ${round2(back[0] + uy * 0.9)},${round2(back[1] - ux * 0.9)}`;
 };
 
+// Smooth curve through the points (Catmull-Rom converted to cubic Béziers).
+export function smoothPath(pts, closed = false) {
+    const n = pts.length;
+    if (n < 2) return '';
+    const at = i => (closed ? pts[((i % n) + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
+    let d = `M ${round2(pts[0][0])} ${round2(pts[0][1])}`;
+    const segments = closed ? n : n - 1;
+    for (let i = 0; i < segments; i += 1) {
+        const p0 = at(i - 1); const p1 = at(i); const p2 = at(i + 1); const p3 = at(i + 2);
+        const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+        const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+        d += ` C ${round2(c1[0])} ${round2(c1[1])} ${round2(c2[0])} ${round2(c2[1])} ${round2(p2[0])} ${round2(p2[1])}`;
+    }
+    return closed ? `${d} Z` : d;
+}
+
+export function quadPath(a, b, bend) {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const length = Math.sqrt(dx * dx + dy * dy) || 1;
+    const cx = (a[0] + b[0]) / 2 + (-dy / length) * bend * 2;
+    const cy = (a[1] + b[1]) / 2 + (dx / length) * bend * 2;
+    return `M ${round2(a[0])} ${round2(a[1])} Q ${round2(cx)} ${round2(cy)} ${round2(b[0])} ${round2(b[1])}`;
+}
+
 export function arcPath(x, y, r, start, end) {
     const sweep = (((end - start) % 360) + 360) % 360;
     const rad = degrees => (degrees * Math.PI) / 180;
@@ -72,9 +99,11 @@ export function renderPlotObject(o, key, extra = {}) {
                 <g key={key} {...extra}>
                     <line x1={o.a[0]} y1={o.a[1]} x2={o.b[0]} y2={o.b[1]} stroke={stroke} strokeWidth={strokeWidth} strokeLinecap="round" strokeDasharray={o.d ? '2 1.4' : undefined} />
                     {o.ar ? <polygon points={arrowPoints(o.a, o.b)} fill={stroke} stroke="none" /> : null}
+                    {o.ar === 2 ? <polygon points={arrowPoints(o.b, o.a)} fill={stroke} stroke="none" /> : null}
                 </g>
             );
         case 'p': {
+            if (o.sm && (o.pts || []).length > 1) return <path key={key} d={smoothPath(o.pts, !!o.cl)} {...common} fill={o.cl ? (o.f || 'none') : 'none'} />;
             const points = (o.pts || []).map(point => `${point[0]},${point[1]}`).join(' ');
             return o.cl
                 ? <polygon key={key} points={points} {...common} fill={o.f || 'none'} />
@@ -84,6 +113,8 @@ export function renderPlotObject(o, key, extra = {}) {
             return <rect key={key} x={o.x} y={o.y} width={o.wd} height={o.ht} {...common} fill={o.f || 'none'} />;
         case 'c':
             return <circle key={key} cx={o.x} cy={o.y} r={o.r} {...common} fill={o.f || 'none'} />;
+        case 'q':
+            return <path key={key} d={quadPath(o.a, o.b, o.bend || 0)} {...common} />;
         case 'a':
             return <path key={key} d={arcPath(o.x, o.y, o.r, o.s, o.e)} {...common} />;
         case 'm': {
