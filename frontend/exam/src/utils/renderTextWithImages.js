@@ -225,14 +225,16 @@ export function renderTextWithImages(
                 if (end !== -1) {
                     const formula = parseFormulaToken(rem.slice(0, end + 1));
                     if (formula) {
-                        const renderSide = (superscript, subscript, key) => (
-                            <span key={key} style={{ display: 'inline-flex', flexDirection: 'column', justifyContent: 'center', textAlign: 'center', lineHeight: 1, rowGap: '0.15em', fontSize: '0.8em', verticalAlign: 'middle' }}>
-                                <sup>{parseText(superscript, key * 1000)}</sup>
-                                <sub style={{ transform: 'translateY(0.1em)' }}>{parseText(subscript, key * 1000 + 1)}</sub>
+                        // The scripts are a small stacked block centred on the text; its negative margins keep it from
+                        // enlarging the line, so the main text stays on the same baseline as the surrounding writing.
+                        const renderSide = (superscript, subscript, key) => (superscript || subscript ? (
+                            <span key={key} style={{ display: 'inline-block', verticalAlign: 'middle', textAlign: 'center', lineHeight: 1, fontSize: '0.8em', margin: '-0.35em 1px' }}>
+                                <span style={{ display: 'block', minHeight: '1em', lineHeight: 1 }}>{parseText(superscript, key * 1000)}</span>
+                                <span style={{ display: 'block', minHeight: '1em', lineHeight: 1, marginTop: '0.15em' }}>{parseText(subscript, key * 1000 + 1)}</span>
                             </span>
-                        );
+                        ) : null);
                         results.push(
-                            <span key={kc++} style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}>
+                            <span key={kc++} style={{ display: 'inline-block', whiteSpace: 'nowrap', verticalAlign: 'baseline' }}>
                                 {renderSide(formula.superscriptBefore, formula.subscriptBefore, kc * 10)}
                                 {formula.squareRoot ? (
                                     <Radical degree={formula.rootDegree ? parseText(formula.rootDegree, kc * 100) : null}>{parseText(formula.mainText, kc * 10 + 2)}</Radical>

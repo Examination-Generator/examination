@@ -446,13 +446,21 @@ def render_formula_token(part, render_inner=None):
     square_root = len(values) >= 6 and unquote(values[5]) == 'true'
     degree = unquote(values[6]).strip() if len(values) == 7 else ''
     main_html = _root_html(main, fmt(degree) if degree else '') if square_root else f'<span>{main}</span>'
-    side = (
-        '<span style="display:inline-flex; flex-direction:column; justify-content:center; text-align:center; '
-        'line-height:1; row-gap:0.15em; font-size:0.8em; vertical-align:middle;"><sup>{}</sup><sub style="transform:translateY(0.1em);">{}</sub></span>'
-    )
+    side_style = 'display:inline-block; vertical-align:middle; text-align:center; line-height:1; font-size:0.8em; margin:-0.35em 1px;'
+
+    def side(sup_html, sub_html):
+        if not (sup_html or sub_html):
+            return ''
+        return (
+            f'<span style="{side_style}">'
+            f'<span style="display:block; min-height:1em; line-height:1;">{sup_html}</span>'
+            f'<span style="display:block; min-height:1em; line-height:1; margin-top:0.15em;">{sub_html}</span></span>'
+        )
+
+    # The scripts never enlarge the line (negative margins), so the main text stays on the surrounding baseline.
     return (
-        '<span style="display:inline-flex; align-items:center; vertical-align:middle;">'
-        + side.format(sup_before, sub_before) + main_html + side.format(sup_after, sub_after) + '</span>'
+        '<span style="display:inline-block; white-space:nowrap; vertical-align:baseline;">'
+        + side(sup_before, sub_before) + main_html + side(sup_after, sub_after) + '</span>'
     )
 
 
