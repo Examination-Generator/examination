@@ -1208,7 +1208,9 @@ export default function PaperGenerationDashboard() {
             <div className="max-w-6xl mx-auto">
                 {/* Subject and Paper Filter */}
                 <div className="bg-white rounded-lg shadow-md p-4 sm:p-6 mb-6">
-                    <h2 className="text-xl font-bold text-gray-800 mb-4">📚 Select Subject & Paper</h2>
+                    <h2 className="text-xl font-bold text-gray-800 mb-4">
+                        {subjects.find(s => s.id === selectedSubject)?.curriculum === 'CBE' ? '📚 Select Subject' : '📚 Select Subject & Paper'}
+                    </h2>
                     
                     {subjectsLoading ? (
                         <div className="text-center py-4">
@@ -1216,7 +1218,7 @@ export default function PaperGenerationDashboard() {
                             <p className="mt-2 text-gray-600">Loading subjects...</p>
                         </div>
                     ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className={`grid grid-cols-1 ${subjects.find(s => s.id === selectedSubject)?.curriculum === 'CBE' ? '' : 'md:grid-cols-2'} gap-4`}>
                             {/* Subject Dropdown */}
                             <div>
                                 <label className="block text-sm font-semibold text-gray-700 mb-2">
@@ -1236,7 +1238,8 @@ export default function PaperGenerationDashboard() {
                                 </select>
                             </div>
 
-                            {/* Paper Dropdown */}
+                            {/* Paper Dropdown (hidden for CBE: the subject's single container paper is auto-selected) */}
+                            {subjects.find(s => s.id === selectedSubject)?.curriculum !== 'CBE' && (
                             <div>
                                 <label className="block text-sm font-semibold text-gray-700 mb-2">
                                     Paper
@@ -1255,6 +1258,7 @@ export default function PaperGenerationDashboard() {
                                     ))}
                                 </select>
                             </div>
+                            )}
                         </div>
                     )}
                     
@@ -1580,7 +1584,8 @@ export default function PaperGenerationDashboard() {
                                                         }) : ''}
                                                     </p>
                                                     <p className="text-sm text-gray-700 mt-1">
-                                                        📚 {paper?.subject_name || 'Unknown Subject'} - {paper?.paper_name || 'Unknown Paper'}
+                                                        📚 {paper?.subject_name || 'Unknown Subject'}
+                                                        {subjects.find(s => s.name === paper?.subject_name)?.curriculum !== 'CBE' && ` - ${paper?.paper_name || 'Unknown Paper'}`}
                                                     </p>
                                                     <div className="mt-2 flex gap-4 text-sm">
                                                         <span className="text-gray-600">

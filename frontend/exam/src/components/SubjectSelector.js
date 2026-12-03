@@ -28,6 +28,7 @@ export default function SubjectSelector({
         );
     }
 
+    const isCbe = selectedSubject && subjects[selectedSubject]?.curriculum === 'CBE';
     const papers = selectedSubject ? subjects[selectedSubject]?.papers || [] : [];
     const topics = selectedSubject && selectedPaper
         ? subjects[selectedSubject]?.topics?.[selectedPaper] || []
@@ -38,7 +39,7 @@ export default function SubjectSelector({
 
     return (
         <div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className={`grid grid-cols-1 md:grid-cols-2 ${isCbe ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-4`}>
                 <div>
                     <label className="block text-sm font-bold text-gray-700 mb-2">Select Subject *</label>
                     <select
@@ -53,6 +54,7 @@ export default function SubjectSelector({
                     </select>
                 </div>
 
+                {!isCbe && (
                 <div>
                     <label className="block text-sm font-bold text-gray-700 mb-2">Select Paper *</label>
                     <select
@@ -65,6 +67,7 @@ export default function SubjectSelector({
                         {papers.map(p => <option key={p} value={p}>{p}</option>)}
                     </select>
                 </div>
+                )}
 
                 <div>
                     <label className="block text-sm font-bold text-gray-700 mb-2">Select Topic</label>
@@ -97,7 +100,7 @@ export default function SubjectSelector({
                 <div className="mt-4 p-4 bg-green-50 rounded-lg">
                     <p className="text-sm text-green-800">
                         <span className="font-bold">Current Selection:</span> {selectedSubject}
-                        {selectedPaper && ` → ${selectedPaper}`}
+                        {!isCbe && selectedPaper && ` → ${selectedPaper}`}
                         {selectedTopic && ` → ${selectedTopic}`}
                         {selectedSection && ` → ${selectedSection}`}
                     </p>

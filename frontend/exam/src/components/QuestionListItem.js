@@ -35,7 +35,7 @@ const QuestionListItem = memo(function QuestionListItem({ question, isSelected, 
                 <span className="bg-gray-100 px-2 py-1 rounded">
                     📚 {question.subject_name || 'Unknown'}
                 </span>
-                {question.paper_name && (
+                {question.paper_name && question.subject_curriculum !== 'CBE' && (
                     <span className="bg-gray-100 px-2 py-1 rounded">📄 {question.paper_name}</span>
                 )}
                 {question.topic_name && (

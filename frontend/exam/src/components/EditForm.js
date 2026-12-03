@@ -495,10 +495,17 @@ export default function EditForm({ editState, onSaved, onDeleted, onCancel }) {
                         <span className="font-semibold text-gray-700">Subject: </span>
                         <span className="text-gray-600">{selectedQuestion.subject_name}</span>
                     </div>
-                    <div>
-                        <span className="font-semibold text-gray-700">Paper: </span>
-                        <span className="text-gray-600">{selectedQuestion.paper_name}</span>
-                    </div>
+                    {selectedQuestion.subject_curriculum !== 'CBE' ? (
+                        <div>
+                            <span className="font-semibold text-gray-700">Paper: </span>
+                            <span className="text-gray-600">{selectedQuestion.paper_name}</span>
+                        </div>
+                    ) : (
+                        <div>
+                            <span className="font-semibold text-gray-700">Curriculum: </span>
+                            <span className="text-gray-600">CBE</span>
+                        </div>
+                    )}
                     <div>
                         <label className="font-semibold text-gray-700 block mb-1">Topic</label>
                         <select value={editTopic} onChange={e => setEditTopic(e.target.value)}

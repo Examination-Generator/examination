@@ -10,6 +10,7 @@ const EditFilters = memo(function EditFilters({
     filterType, onTypeChange,
     existingSubjects,
     availablePapers,
+    hidePaper = false,
     availableTopics,
     onClearAll,
 }) {
@@ -40,19 +41,21 @@ const EditFilters = memo(function EditFilters({
                     )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+                <div className={`grid grid-cols-1 ${hidePaper ? 'md:grid-cols-2' : 'md:grid-cols-3'} gap-3 mb-3`}>
                     <select value={filterSubject} onChange={e => onSubjectChange(e.target.value)}
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white outline-none">
                         <option value="">All Subjects</option>
                         {existingSubjects.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
                     </select>
 
+                    {!hidePaper && (
                     <select value={filterPaper} onChange={e => onPaperChange(e.target.value)}
                         disabled={!filterSubject}
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white outline-none disabled:bg-gray-100">
                         <option value="">All Papers</option>
                         {availablePapers.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
                     </select>
+                    )}
 
                     <select value={filterTopic} onChange={e => onTopicChange(e.target.value)}
                         disabled={!filterPaper}
@@ -89,7 +92,7 @@ const EditFilters = memo(function EditFilters({
                                 <button onClick={() => onSubjectChange('')} className="hover:bg-blue-200 rounded-full p-0.5">✕</button>
                             </span>
                         )}
-                        {filterPaper && (
+                        {filterPaper && !hidePaper && (
                             <span className="inline-flex items-center gap-1 bg-purple-100 text-purple-800 px-2 py-1 rounded-full text-xs">
                                 📄 {filterPaper}
                                 <button onClick={() => onPaperChange('')} className="hover:bg-purple-200 rounded-full p-0.5">✕</button>

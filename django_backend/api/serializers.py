@@ -202,14 +202,41 @@ class PaperSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at']
 
 
+CBE_DEFAULT_PAPER_NAME = 'CBE Topics'
+
+
 class SubjectSerializer(serializers.ModelSerializer):
-    """Serializer for Subject model with papers"""
+    """Serializer for Subject model with papers.
+
+    CBE subjects have no papers from the user's point of view: their topics hang
+    directly off the subject. Internally the topics live on one hidden container
+    paper (so questions and paper generation keep working) and are also exposed
+    flattened in `topics`.
+    """
     papers = PaperSerializer(many=True, read_only=True)
+    topics = serializers.SerializerMethodField()
+    sections = serializers.SerializerMethodField()
     
     class Meta:
         model = Subject
-        fields = ['id', 'name', 'description', 'curriculum', 'is_active', 'is_rollout_enabled', 'papers', 'created_at']
+        fields = ['id', 'name', 'description', 'curriculum', 'is_active', 'is_rollout_enabled', 'papers', 'topics', 'sections', 'created_at']
         read_only_fields = ['id', 'created_at']
+
+    def get_topics(self, obj):
+        if obj.curriculum != Subject.CURRICULUM_CBE:
+            return []
+        papers = list(obj.papers.all())
+        if not papers:
+            return []
+        return TopicSerializer(papers[0].topics.all(), many=True).data
+
+    def get_sections(self, obj):
+        if obj.curriculum != Subject.CURRICULUM_CBE:
+            return []
+        papers = list(obj.papers.all())
+        if not papers:
+            return []
+        return SectionSerializer(papers[0].sections.all(), many=True).data
 
 
 class SubjectCreateSerializer(serializers.ModelSerializer):
@@ -219,15 +246,77 @@ class SubjectCreateSerializer(serializers.ModelSerializer):
         required=False,
         allow_empty=True
     )
+    # CBE only: sections given directly on the subject (no papers).
+    sections = serializers.ListField(
+        child=serializers.JSONField(),
+        required=False,
+        allow_empty=True,
+        write_only=True
+    )
+    # CBE only: topics given directly on the subject (no papers).
+    topics = serializers.ListField(
+        child=serializers.JSONField(),
+        required=False,
+        allow_empty=True,
+        write_only=True
+    )
     
     class Meta:
         model = Subject
-        fields = ['name', 'description', 'curriculum', 'papers']
+        fields = ['name', 'description', 'curriculum', 'papers', 'topics', 'sections']
         extra_kwargs = {
             # Mandatory when a subject is created; optional on partial updates (PATCH).
             'curriculum': {'required': True},
         }
     
+    def validate(self, attrs):
+        """CBE subjects take topics directly; map them onto the hidden container paper."""
+        topics = attrs.pop('topics', None)
+        sections = attrs.pop('sections', None)
+        instance = self.instance
+        curriculum = attrs.get('curriculum') or (instance.curriculum if instance else None)
+
+        if curriculum == Subject.CURRICULUM_CBE:
+            existing_papers = list(instance.papers.all()) if instance else []
+            if instance and instance.curriculum != Subject.CURRICULUM_CBE and len(existing_papers) > 1:
+                raise serializers.ValidationError({
+                    'curriculum': 'This subject has several papers. Remove the extra papers '
+                                  'before changing it to CBE (CBE subjects have no papers).'
+                })
+            container = existing_papers[0] if existing_papers else None
+            container_name = container.name if container else CBE_DEFAULT_PAPER_NAME
+
+            if topics is not None:
+                topic_list = [
+                    (t.get('name') if isinstance(t, dict) else t) or '' for t in topics
+                ]
+                topic_list = [t.strip() for t in topic_list if isinstance(t, str) and t.strip()]
+            elif container is not None:
+                topic_list = [t.name for t in container.topics.all()]
+            else:
+                topic_list = []
+
+            def _names(items):
+                names = [(i.get('name') if isinstance(i, dict) else i) or '' for i in items]
+                return [n.strip() for n in names if isinstance(n, str) and n.strip()]
+
+            if sections is not None:
+                section_list = _names(sections)
+            elif container is not None:
+                section_list = [x.name for x in container.sections.all()]
+            else:
+                section_list = []
+
+            # Create the container on creation, on a switch to CBE, or whenever topics are sent.
+            if topics is not None or sections is not None or instance is None or container is None \
+                    or instance.curriculum != Subject.CURRICULUM_CBE:
+                attrs['papers'] = [{
+                    'name': container_name,
+                    'topics': topic_list,
+                    'sections': section_list,
+                }]
+        return attrs
+
     def create(self, validated_data):
         papers_data = validated_data.pop('papers', [])
         user = self.context['request'].user
@@ -482,6 +571,7 @@ class QuestionListSerializer(serializers.ModelSerializer):
     """Optimized serializer for listing questions - uses direct field access for 10x performance boost"""
     
     subject_name = serializers.CharField(source='subject.name', read_only=True)
+    subject_curriculum = serializers.CharField(source='subject.curriculum', read_only=True)
     paper_name = serializers.CharField(source='paper.name', read_only=True)
     topic_name = serializers.CharField(source='topic.name', read_only=True)
     section_name = serializers.CharField(source='section.name', read_only=True, allow_null=True)
@@ -489,7 +579,7 @@ class QuestionListSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Question
-        fields = ['id', 'subject', 'subject_name', 'paper', 'paper_name', 
+        fields = ['id', 'subject', 'subject_name', 'subject_curriculum', 'paper', 'paper_name', 
                   'topic', 'topic_name', 'section', 'section_name',
                   'question_text', 'question_inline_images',
                   'answer_text', 'answer_inline_images',
@@ -508,6 +598,7 @@ class QuestionListLightweightSerializer(serializers.ModelSerializer):
     """
     
     subject_name = serializers.CharField(source='subject.name', read_only=True)
+    subject_curriculum = serializers.CharField(source='subject.curriculum', read_only=True)
     paper_name = serializers.CharField(source='paper.name', read_only=True)
     topic_name = serializers.CharField(source='topic.name', read_only=True)
     section_name = serializers.CharField(source='section.name', read_only=True, allow_null=True)
@@ -515,7 +606,7 @@ class QuestionListLightweightSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Question
-        fields = ['id', 'subject', 'subject_name', 'paper', 'paper_name', 
+        fields = ['id', 'subject', 'subject_name', 'subject_curriculum', 'paper', 'paper_name', 
                   'topic', 'topic_name', 'section', 'section_name',
                   'marks', 'question_type', 'kcse_question_type', 'paper2_category',
                   'difficulty', 'is_nested', 'is_active', 'times_used',
@@ -526,6 +617,7 @@ class QuestionListLightweightSerializer(serializers.ModelSerializer):
 class QuestionDetailSerializer(serializers.ModelSerializer):
     """Serializer for question detail view"""
     subject_name = serializers.SerializerMethodField()
+    subject_curriculum = serializers.SerializerMethodField()
     paper_name = serializers.SerializerMethodField()
     topic_name = serializers.SerializerMethodField()
     section_name = serializers.SerializerMethodField()
@@ -533,6 +625,9 @@ class QuestionDetailSerializer(serializers.ModelSerializer):
     
     def get_subject_name(self, obj):
         return obj.subject.name if obj.subject else None
+
+    def get_subject_curriculum(self, obj):
+        return obj.subject.curriculum if obj.subject else None
     
     def get_paper_name(self, obj):
         return obj.paper.name if obj.paper else None
@@ -548,7 +643,7 @@ class QuestionDetailSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Question
-        fields = ['id', 'subject', 'subject_name', 'paper', 'paper_name',
+        fields = ['id', 'subject', 'subject_name', 'subject_curriculum', 'paper', 'paper_name',
                   'topic', 'topic_name', 'section', 'section_name',
                   'question_text', 'question_inline_images', 
                   'answer_text', 'answer_inline_images',

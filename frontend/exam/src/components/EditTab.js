@@ -122,7 +122,8 @@ export default function EditTab({ existingSubjects }) {
         if (filterSubject && stableExistingSubjects.length > 0) {
             const s = stableExistingSubjects.find(s => s.name === filterSubject);
             setAvailablePapers(s?.papers || []);
-            setFilterPaper('');
+            // CBE subjects have no papers: use the hidden container paper so topics still cascade.
+            setFilterPaper(s?.curriculum === 'CBE' && s.papers?.length ? s.papers[0].name : '');
             setFilterTopic('');
             setAvailableTopics([]);
         } else {
@@ -354,6 +355,7 @@ export default function EditTab({ existingSubjects }) {
                     filterType={filterType}         onTypeChange={setFilterType}
                     existingSubjects={stableExistingSubjects}
                     availablePapers={availablePapers}
+                    hidePaper={stableExistingSubjects.find(s => s.name === filterSubject)?.curriculum === 'CBE'}
                     availableTopics={availableTopics}
                     onClearAll={handleClearAllFilters}
                 />
