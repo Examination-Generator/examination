@@ -3,6 +3,12 @@ import React, { useState, useEffect, useCallback } from 'react';
 import * as subjectService from '../services/subjectService';
 import { useError } from '../contexts/ErrorContext';
 
+export const CURRICULA = [
+    { value: '844', label: '8-4-4' },
+    { value: 'CBE', label: 'CBE' },
+];
+const curriculumLabel = (v) => (CURRICULA.find(c => c.value === v) || CURRICULA[0]).label;
+
 export default function SubjectsTab({ onEditSubject }) {
     const { showError, showSuccess } = useError();
     const [subjects, setSubjects] = useState([]);
@@ -12,6 +18,7 @@ export default function SubjectsTab({ onEditSubject }) {
 
     // New subject form
     const [subjectName, setSubjectName] = useState('');
+    const [curriculum, setCurriculum] = useState(''); // mandatory: '844' | 'CBE'
     const [papers, setPapers] = useState([{ name: '', durationHours: 2, durationMinutes: 0, topics: [''], sections: [''] }]);
 
     // Edit modal
@@ -40,11 +47,13 @@ export default function SubjectsTab({ onEditSubject }) {
     const handleAddSubject = async (e) => {
         e.preventDefault();
         if (!subjectName.trim()) { showError('Enter a subject name'); return; }
+        if (!curriculum) { showError('Select a curriculum (8-4-4 or CBE)'); return; }
         const validPapers = papers.filter(p => p.name.trim());
         if (validPapers.length === 0) { showError('Add at least one paper'); return; }
         try {
             await subjectService.createSubject({
                 name: subjectName.trim(),
+                curriculum,
                 papers: validPapers.map(p => ({
                     name: p.name.trim(),
                     durationHours: p.durationHours,
@@ -55,6 +64,7 @@ export default function SubjectsTab({ onEditSubject }) {
             });
             showSuccess(`Subject "${subjectName}" added!`);
             setSubjectName('');
+            setCurriculum('');
             setPapers([{ name: '', durationHours: 2, durationMinutes: 0, topics: [''], sections: [''] }]);
             load();
         } catch (err) {
@@ -66,7 +76,7 @@ export default function SubjectsTab({ onEditSubject }) {
         if (!editingItem) return;
         try {
             const { type, data } = editingItem;
-            if (type === 'subject') await subjectService.updateSubject(data.id, { name: data.name });
+            if (type === 'subject') await subjectService.updateSubject(data.id, { name: data.name, curriculum: data.curriculum || '844' });
             else if (type === 'paper') await subjectService.updatePaper(data.subject.id, data.paper.id, { name: data.paper.name });
             else if (type === 'topic') await subjectService.updateTopic(data.topic.id, { name: data.topic.name });
             else if (type === 'section') await subjectService.updateSection(data.section.id, { name: data.section.name });
@@ -247,6 +257,9 @@ export default function SubjectsTab({ onEditSubject }) {
                                         </svg>
                                     </button>
                                     <h3 className="font-bold text-gray-800">{subject.name}</h3>
+                                    <span className={`text-xs font-semibold px-2 py-1 rounded-full ${(subject.curriculum || '844') === 'CBE' ? 'bg-purple-100 text-purple-700' : 'bg-amber-100 text-amber-700'}`}>
+                                        {curriculumLabel(subject.curriculum || '844')}
+                                    </span>
                                     <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full">{subject.papers?.length || 0} papers</span>
                                 </div>
                                 <div className="flex gap-1">
@@ -334,6 +347,19 @@ export default function SubjectsTab({ onEditSubject }) {
                         <input value={subjectName} onChange={e => setSubjectName(e.target.value)}
                             className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none"
                             placeholder="e.g., Mathematics" required />
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-bold text-gray-700 mb-2">Curriculum *</label>
+                        <div className="flex gap-3">
+                            {CURRICULA.map(c => (
+                                <label key={c.value} className={`flex-1 flex items-center gap-2 px-4 py-3 border-2 rounded-lg cursor-pointer transition ${curriculum === c.value ? 'border-green-600 bg-green-50 text-green-800' : 'border-gray-300 text-gray-700 hover:border-gray-400'}`}>
+                                    <input type="radio" name="new-subject-curriculum" value={c.value} checked={curriculum === c.value}
+                                        onChange={() => setCurriculum(c.value)} required className="w-4 h-4 text-green-600" />
+                                    <span className="font-semibold">{c.label}</span>
+                                </label>
+                            ))}
+                        </div>
                     </div>
 
                     <div>
@@ -438,6 +464,23 @@ export default function SubjectsTab({ onEditSubject }) {
                                 });
                             }}
                             className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none mb-4" />
+                        {editingItem.type === 'subject' && (
+                            <div className="mb-4">
+                                <label className="block text-sm font-bold text-gray-700 mb-2">Curriculum</label>
+                                <div className="flex gap-3">
+                                    {CURRICULA.map(c => {
+                                        const current = editingItem.data.curriculum || '844';
+                                        return (
+                                            <label key={c.value} className={`flex-1 flex items-center gap-2 px-4 py-3 border-2 rounded-lg cursor-pointer transition ${current === c.value ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-gray-300 text-gray-700'}`}>
+                                                <input type="radio" name="edit-subject-curriculum" value={c.value} checked={current === c.value}
+                                                    onChange={() => setEditingItem(prev => ({ ...prev, data: { ...prev.data, curriculum: c.value } }))} className="w-4 h-4" />
+                                                <span className="font-semibold">{c.label}</span>
+                                            </label>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
                         <div className="flex gap-3">
                             <button onClick={handleSaveEdit} className="flex-1 bg-blue-600 text-white py-3 rounded-lg font-semibold">Save</button>
                             <button onClick={() => setEditingItem(null)} className="flex-1 bg-gray-300 text-gray-800 py-3 rounded-lg font-semibold">Cancel</button>

@@ -208,7 +208,7 @@ class SubjectSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Subject
-        fields = ['id', 'name', 'description', 'is_active', 'is_rollout_enabled', 'papers', 'created_at']
+        fields = ['id', 'name', 'description', 'curriculum', 'is_active', 'is_rollout_enabled', 'papers', 'created_at']
         read_only_fields = ['id', 'created_at']
 
 
@@ -222,7 +222,11 @@ class SubjectCreateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Subject
-        fields = ['name', 'description', 'papers']
+        fields = ['name', 'description', 'curriculum', 'papers']
+        extra_kwargs = {
+            # Mandatory when a subject is created; optional on partial updates (PATCH).
+            'curriculum': {'required': True},
+        }
     
     def create(self, validated_data):
         papers_data = validated_data.pop('papers', [])
@@ -293,6 +297,8 @@ class SubjectCreateSerializer(serializers.ModelSerializer):
             logger.info(f"[SUBJECT UPDATE] Name changed: '{old_name}' -> '{instance.name}'")
         if 'description' in validated_data:
             instance.description = validated_data['description']
+        if 'curriculum' in validated_data:
+            instance.curriculum = validated_data['curriculum']
         instance.save()
         
         # Only update papers if papers data is explicitly provided

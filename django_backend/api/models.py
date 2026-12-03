@@ -146,6 +146,19 @@ class Subject(models.Model):
     name = models.CharField(max_length=255, unique=True)
     description = models.TextField(blank=True, null=True)
     
+    CURRICULUM_844 = '844'
+    CURRICULUM_CBE = 'CBE'
+    CURRICULUM_CHOICES = [
+        (CURRICULUM_844, '8-4-4'),
+        (CURRICULUM_CBE, 'CBE'),
+    ]
+    curriculum = models.CharField(
+        max_length=10,
+        choices=CURRICULUM_CHOICES,
+        default=CURRICULUM_844,
+        help_text='Curriculum this subject belongs to (8-4-4 or CBE)'
+    )
+    
     is_active = models.BooleanField(default=True)
     is_rollout_enabled = models.BooleanField(
         default=True,

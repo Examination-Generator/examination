@@ -5,6 +5,7 @@ import { useError } from '../contexts/ErrorContext';
 export default function AddSubjectForm({ onSuccess, onRefresh }) {
     const { showError, showSuccess } = useError();
     const [newSubjectName, setNewSubjectName] = useState('');
+    const [curriculum, setCurriculum] = useState(''); // mandatory: '844' | 'CBE'
     const [newSubjectPapers, setNewSubjectPapers] = useState([
         { name: '', topics: [''], sections: [''], durationHours: 2, durationMinutes: 0 }
     ]);
@@ -81,6 +82,10 @@ export default function AddSubjectForm({ onSuccess, onRefresh }) {
             showError('Please enter a subject name');
             return;
         }
+        if (!curriculum) {
+            showError('Please select a curriculum (8-4-4 or CBE)');
+            return;
+        }
         const validPapers = newSubjectPapers.filter(p => p.name.trim() !== '');
         if (validPapers.length === 0) {
             showError('Please add at least one paper');
@@ -88,6 +93,7 @@ export default function AddSubjectForm({ onSuccess, onRefresh }) {
         }
         const subjectData = {
             name: newSubjectName.trim(),
+            curriculum,
             papers: validPapers.map(paper => ({
                 name: paper.name.trim(),
                 durationHours: paper.durationHours || 2,
@@ -102,6 +108,7 @@ export default function AddSubjectForm({ onSuccess, onRefresh }) {
             const result = await subjectService.createSubject(subjectData);
             showSuccess(`Subject "${newSubjectName}" added successfully!`);
             setNewSubjectName('');
+            setCurriculum('');
             setNewSubjectPapers([{ name: '', topics: [''], sections: [''], durationHours: 2, durationMinutes: 0 }]);
             if (onSuccess) onSuccess(result);
             if (onRefresh) setTimeout(onRefresh, 500);
@@ -125,6 +132,20 @@ export default function AddSubjectForm({ onSuccess, onRefresh }) {
                         placeholder="e.g., Computer Science"
                         required
                     />
+                </div>
+
+                {/* Curriculum */}
+                <div className="mb-6">
+                    <label className="block text-sm font-bold text-gray-700 mb-2">Curriculum *</label>
+                    <div className="flex gap-3">
+                        {[{ value: '844', label: '8-4-4' }, { value: 'CBE', label: 'CBE' }].map(c => (
+                            <label key={c.value} className={`flex-1 flex items-center gap-2 px-4 py-3 border-2 rounded-lg cursor-pointer transition ${curriculum === c.value ? 'border-green-600 bg-green-50 text-green-800' : 'border-gray-300 text-gray-700 hover:border-gray-400'}`}>
+                                <input type="radio" name="add-subject-curriculum" value={c.value} checked={curriculum === c.value}
+                                    onChange={() => setCurriculum(c.value)} required className="w-4 h-4 text-green-600" />
+                                <span className="font-semibold">{c.label}</span>
+                            </label>
+                        ))}
+                    </div>
                 </div>
 
                 {/* Papers */}

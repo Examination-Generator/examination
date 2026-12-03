@@ -331,6 +331,7 @@ export default function EditorDashboard({ onLogout }) {
             setEditSubjectData({
                 id: subject.id,
                 name: subject.name || '',
+                curriculum: subject.curriculum || '844',
                 papers: papers,
                 originalPaperCount: papers.length
             });
@@ -558,6 +559,7 @@ export default function EditorDashboard({ onLogout }) {
 
             await subjectService.updateSubject(editSubjectData.id, {
                 name: editSubjectData.name.trim(),
+                curriculum: editSubjectData.curriculum || '844',
                 papers: validPapers
             });
 
@@ -773,6 +775,35 @@ export default function EditorDashboard({ onLogout }) {
                                     className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent outline-none transition"
                                     placeholder="Enter subject name"
                                 />
+                            </div>
+
+                            {/* Curriculum */}
+                            <div>
+                                <label className="block text-sm font-bold text-gray-700 mb-2">
+                                    Curriculum *
+                                </label>
+                                <div className="flex gap-3">
+                                    {[{ value: '844', label: '8-4-4' }, { value: 'CBE', label: 'CBE' }].map(c => (
+                                        <label
+                                            key={c.value}
+                                            className={`flex-1 flex items-center gap-2 px-4 py-3 border-2 rounded-lg cursor-pointer transition ${
+                                                (editSubjectData.curriculum || '844') === c.value
+                                                    ? 'border-green-600 bg-green-50 text-green-800'
+                                                    : 'border-gray-300 text-gray-700 hover:border-gray-400'
+                                            }`}
+                                        >
+                                            <input
+                                                type="radio"
+                                                name="edit-subject-curriculum-full"
+                                                value={c.value}
+                                                checked={(editSubjectData.curriculum || '844') === c.value}
+                                                onChange={() => setEditSubjectData(prev => ({ ...prev, curriculum: c.value }))}
+                                                className="w-4 h-4 text-green-600"
+                                            />
+                                            <span className="font-semibold">{c.label}</span>
+                                        </label>
+                                    ))}
+                                </div>
                             </div>
 
                             {/* Papers Section */}
