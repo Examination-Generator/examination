@@ -5,6 +5,7 @@ import { usePagination } from '../hooks/usePagination';
 import SubjectSelector from './SubjectSelector';
 import QuestionForm from './QuestionForm';
 import BulkEntry from './BulkEntry';
+import { imagesInText } from '../utils/bulkExtract';
 import SimilarQuestions from './SimilarQuestions';
 import StatsTab from './StatsTab';
 import SubjectsTab from './SubjectsTab';
@@ -59,6 +60,7 @@ export default function EditorDashboard({ onLogout }) {
     const [showBulkEntry, setShowBulkEntry] = useState(false);
     const [bulkQuestions, setBulkQuestions] = useState([]);
     const [currentBulkIndex, setCurrentBulkIndex] = useState(0);
+    const [bulkImages, setBulkImages] = useState({});
 
     // ── Similar questions ──────────────────────────────────────────────
     const [similarQuestions, setSimilarQuestions] = useState([]);
@@ -182,17 +184,35 @@ export default function EditorDashboard({ onLogout }) {
     }, [formState.questionText, selectedSubject]);
 
     // ── Bulk entry handlers ────────────────────────────────────────────
-    const handleBulkProcessed = useCallback((sections) => {
-        setBulkQuestions(sections);
-        setCurrentBulkIndex(0);
-        if (sections.length > 0) formState.setQuestionText(sections[0]);
+    // Loads one bulk question together with the pictures its [IMAGE:…] tokens refer to.
+    const loadBulkQuestion = useCallback((text, pool, clearAnswer) => {
+        formState.setQuestionText(text);
+        formState.setQuestionInlineImages(imagesInText(text, pool));
+        formState.setQuestionImagePositions({});
+        if (clearAnswer) {
+            formState.setAnswerText('');
+            formState.setAnswerInlineImages([]);
+            formState.setAnswerImagePositions({});
+        }
     }, [formState]);
+
+    const handleBulkProcessed = useCallback((sections, imagePool = {}) => {
+        setBulkQuestions(sections);
+        setBulkImages(imagePool);
+        setCurrentBulkIndex(0);
+        if (sections.length > 0) loadBulkQuestion(sections[0], imagePool, false);
+    }, [loadBulkQuestion]);
 
     const handleBulkClear = useCallback(() => {
         setBulkQuestions([]);
+        setBulkImages({});
         setCurrentBulkIndex(0);
         formState.setQuestionText('');
+        formState.setQuestionInlineImages([]);
+        formState.setQuestionImagePositions({});
         formState.setAnswerText('');
+        formState.setAnswerInlineImages([]);
+        formState.setAnswerImagePositions({});
     }, [formState]);
 
     // ── Submit success ─────────────────────────────────────────────────
@@ -201,16 +221,17 @@ export default function EditorDashboard({ onLogout }) {
             const next = currentBulkIndex + 1;
             if (next < bulkQuestions.length) {
                 setCurrentBulkIndex(next);
-                formState.setQuestionText(bulkQuestions[next]);
-                formState.setAnswerText('');
+                loadBulkQuestion(bulkQuestions[next], bulkImages, true);
             } else {
                 showSuccess('All bulk questions processed!');
                 setBulkQuestions([]);
+                setBulkImages({});
                 setCurrentBulkIndex(0);
                 setShowBulkEntry(false);
+                formState.resetForm();
             }
         }
-    }, [bulkQuestions, currentBulkIndex, formState, showSuccess]);
+    }, [bulkQuestions, bulkImages, currentBulkIndex, formState, loadBulkQuestion, showSuccess]);
 
     // ── Printable modal ────────────────────────────────────────────────
     const handleOpenPrintableBySubject = useCallback(async (subjectData) => {

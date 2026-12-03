@@ -130,6 +130,7 @@ SECRET_KEY = os.getenv('SECRET_KEY', 'temporary-secret-key-change-in-production'
 # CORS settings
 CORS_ALLOW_ALL_ORIGINS = DEBUG  # Only allow all in debug mode
 CORS_ALLOW_CREDENTIALS = True
+DATA_UPLOAD_MAX_MEMORY_SIZE= 10485760  # 10 MB
 
 # Security settings (only in production)
 if not DEBUG:
