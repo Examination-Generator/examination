@@ -146,17 +146,20 @@ function pdfImageToDataUrl(img) {
 
 const signature = dataUrl => `${dataUrl.length}:${dataUrl.slice(-80)}`;
 
-function ensurePdfWorker() {
-    if (pdfjsLib.GlobalWorkerOptions.workerSrc) return;
+// Load the PDF engine inside the page itself (pdf.js then runs without a separate worker
+// file). This avoids "Setting up fake worker failed" when the worker asset cannot be served.
+async function ensurePdfWorker() {
+    if (typeof window !== 'undefined' && window.pdfjsWorker && window.pdfjsWorker.WorkerMessageHandler) return;
     try {
-        pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.js', import.meta.url).toString();
-    } catch {
+        await import('pdfjs-dist/build/pdf.worker.entry');
+    } catch (e) {
+        // fall back to the CDN copy of the matching version
         pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
     }
 }
 
 export async function extractFromPdf(arrayBuffer) {
-    ensurePdfWorker();
+    await ensurePdfWorker();
     const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
     const pages = [];
     const seen = new Map();
