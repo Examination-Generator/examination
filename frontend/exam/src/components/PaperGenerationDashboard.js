@@ -249,7 +249,9 @@ export default function PaperGenerationDashboard() {
         }
 
         if (!selectedPaperId) {
-            setError('Please select a paper first');
+            setError(subjects.find(s => s.id === selectedSubject)?.curriculum === 'CBE'
+                ? 'Please select a subject first'
+                : 'Please select a paper first');
             return;
         }
 
@@ -1265,7 +1267,9 @@ export default function PaperGenerationDashboard() {
                     {selectedSubject && papers.length === 0 && !subjectsLoading && (
                         <div className="mt-4 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
                             <p className="text-yellow-800">
-                                ⚠️ No papers available for this subject yet.
+                                {subjects.find(s => s.id === selectedSubject)?.curriculum === 'CBE'
+                                    ? '⚠️ No topics available for this subject yet.'
+                                    : '⚠️ No papers available for this subject yet.'}
                             </p>
                         </div>
                     )}

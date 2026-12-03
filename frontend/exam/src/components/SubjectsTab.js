@@ -48,10 +48,25 @@ export default function SubjectsTab({ onEditSubject }) {
         e.preventDefault();
         if (!subjectName.trim()) { showError('Enter a subject name'); return; }
         if (!curriculum) { showError('Select a curriculum (8-4-4 or CBE)'); return; }
-        const validPapers = papers.filter(p => p.name.trim());
-        if (validPapers.length === 0) { showError('Add at least one paper'); return; }
-        try {
-            await subjectService.createSubject({
+        const isCbeForm = curriculum === 'CBE';
+        let payload;
+        if (isCbeForm) {
+            // CBE: no papers - just the subject with its topics and sections.
+            const cbe = papers[0];
+            const cbeTopics = cbe.topics.map(t => t.trim()).filter(Boolean);
+            if (cbeTopics.length === 0) { showError('Add at least one topic'); return; }
+            payload = {
+                name: subjectName.trim(),
+                curriculum,
+                duration_hours: cbe.durationHours,
+                duration_minutes: cbe.durationMinutes,
+                topics: cbeTopics,
+                sections: cbe.sections.map(s => s.trim()).filter(Boolean),
+            };
+        } else {
+            const validPapers = papers.filter(p => p.name.trim());
+            if (validPapers.length === 0) { showError('Add at least one paper'); return; }
+            payload = {
                 name: subjectName.trim(),
                 curriculum,
                 papers: validPapers.map(p => ({
@@ -61,7 +76,10 @@ export default function SubjectsTab({ onEditSubject }) {
                     topics: p.topics.filter(t => t.trim()),
                     sections: p.sections.filter(s => s.trim()),
                 })),
-            });
+            };
+        }
+        try {
+            await subjectService.createSubject(payload);
             showSuccess(`Subject "${subjectName}" added!`);
             setSubjectName('');
             setCurriculum('');
@@ -225,6 +243,8 @@ export default function SubjectsTab({ onEditSubject }) {
     const updateSection = (pi, si, val) => setPapers(p => p.map((pp, idx) => idx === pi ? { ...pp, sections: pp.sections.map((s, sIdx) => sIdx === si ? val : s) } : pp));
     const removeSection = (pi, si) => setPapers(p => p.map((pp, idx) => idx === pi ? { ...pp, sections: pp.sections.filter((_, sIdx) => sIdx !== si) } : pp));
 
+    const isCbeForm = curriculum === 'CBE';
+
     return (
         <div className="space-y-8">
             {/* Existing subjects list */}
@@ -260,7 +280,11 @@ export default function SubjectsTab({ onEditSubject }) {
                                     <span className={`text-xs font-semibold px-2 py-1 rounded-full ${(subject.curriculum || '844') === 'CBE' ? 'bg-purple-100 text-purple-700' : 'bg-amber-100 text-amber-700'}`}>
                                         {curriculumLabel(subject.curriculum || '844')}
                                     </span>
-                                    <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full">{subject.papers?.length || 0} papers</span>
+                                    <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full">
+                                        {subject.curriculum === 'CBE'
+                                            ? `${subject.topics?.length || 0} topics`
+                                            : `${subject.papers?.length || 0} papers`}
+                                    </span>
                                 </div>
                                 <div className="flex gap-1">
                                     <button
@@ -278,7 +302,39 @@ export default function SubjectsTab({ onEditSubject }) {
 
                             {expanded[subject.id] && (
                                 <div className="p-3 space-y-2 bg-gray-50">
-                                    {subject.papers?.map(paper => (
+                                    {subject.curriculum === 'CBE' && subject.papers?.[0] && (() => {
+                                        // CBE: no paper level - show the subject's topics and sections directly.
+                                        const container = subject.papers[0];
+                                        return (
+                                            <div className="bg-white rounded-lg border border-gray-200 p-3 grid grid-cols-2 gap-4 text-sm">
+                                                <div>
+                                                    <p className="font-semibold text-gray-600 mb-1">Topics:</p>
+                                                    {subject.topics?.map(t => (
+                                                        <div key={t.id} className="flex items-center justify-between py-0.5">
+                                                            <span>{t.name}</span>
+                                                            <div className="flex gap-1">
+                                                                <button onClick={() => setEditingItem({ type: 'topic', data: { subject, paper: container, topic: { ...t } } })} className="text-blue-600 text-xs">✏️</button>
+                                                                <button onClick={() => setDeletingItem({ type: 'topic', data: { subject, paper: container, topic: t } })} className="text-red-600 text-xs">🗑️</button>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                <div>
+                                                    <p className="font-semibold text-gray-600 mb-1">Sections:</p>
+                                                    {subject.sections?.filter(x => x.name !== 'None').map(x => (
+                                                        <div key={x.id} className="flex items-center justify-between py-0.5">
+                                                            <span>{x.name}</span>
+                                                            <div className="flex gap-1">
+                                                                <button onClick={() => setEditingItem({ type: 'section', data: { subject, paper: container, section: { ...x } } })} className="text-blue-600 text-xs">✏️</button>
+                                                                <button onClick={() => setDeletingItem({ type: 'section', data: { subject, paper: container, section: x } })} className="text-red-600 text-xs">🗑️</button>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
+                                    {subject.curriculum !== 'CBE' && subject.papers?.map(paper => (
                                         <div key={paper.id} className="bg-white rounded-lg border border-gray-200 overflow-hidden">
                                             <div className="bg-blue-50 p-2 flex items-center justify-between">
                                                 <div className="flex items-center gap-2">
@@ -364,23 +420,32 @@ export default function SubjectsTab({ onEditSubject }) {
 
                     <div>
                         <div className="flex justify-between items-center mb-3">
-                            <h3 className="font-bold text-gray-800">Papers</h3>
-                            <button type="button" onClick={addPaper}
-                                className="bg-green-600 text-white px-4 py-2 rounded-lg text-sm">+ Add Paper</button>
+                            <h3 className="font-bold text-gray-800">{isCbeForm ? 'Topics & Sections' : 'Papers'}</h3>
+                            {!isCbeForm && (
+                                <button type="button" onClick={addPaper}
+                                    className="bg-green-600 text-white px-4 py-2 rounded-lg text-sm">+ Add Paper</button>
+                            )}
                         </div>
+                        {isCbeForm && (
+                            <p className="text-xs text-gray-500 mb-3">CBE subjects have no papers: the exam is built directly from the subject's topics and sections.</p>
+                        )}
 
-                        {papers.map((paper, pi) => (
+                        {(isCbeForm ? papers.slice(0, 1) : papers).map((paper, pi) => (
                             <div key={pi} className="border border-gray-300 rounded-lg p-4 mb-3">
-                                <div className="flex justify-between items-center mb-3">
-                                    <h4 className="font-semibold text-gray-700">Paper {pi + 1}</h4>
-                                    {papers.length > 1 && (
-                                        <button type="button" onClick={() => removePaper(pi)} className="text-red-600 text-sm font-semibold">Remove</button>
-                                    )}
-                                </div>
+                                {!isCbeForm && (
+                                    <>
+                                        <div className="flex justify-between items-center mb-3">
+                                            <h4 className="font-semibold text-gray-700">Paper {pi + 1}</h4>
+                                            {papers.length > 1 && (
+                                                <button type="button" onClick={() => removePaper(pi)} className="text-red-600 text-sm font-semibold">Remove</button>
+                                            )}
+                                        </div>
 
-                                <input value={paper.name} onChange={e => updatePaper(pi, 'name', e.target.value)}
-                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500 outline-none mb-3"
-                                    placeholder="Paper name e.g., Paper 1" required />
+                                        <input value={paper.name} onChange={e => updatePaper(pi, 'name', e.target.value)}
+                                            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500 outline-none mb-3"
+                                            placeholder="Paper name e.g., Paper 1" required />
+                                    </>
+                                )}
 
                                 <div className="flex gap-3 mb-3">
                                     <div className="flex-1">

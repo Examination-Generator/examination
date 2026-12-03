@@ -260,10 +260,14 @@ class SubjectCreateSerializer(serializers.ModelSerializer):
         allow_empty=True,
         write_only=True
     )
+    # CBE only: exam duration given directly on the subject (no papers).
+    duration_hours = serializers.IntegerField(required=False, min_value=0, max_value=24, write_only=True)
+    duration_minutes = serializers.IntegerField(required=False, min_value=0, max_value=59, write_only=True)
     
     class Meta:
         model = Subject
-        fields = ['name', 'description', 'curriculum', 'papers', 'topics', 'sections']
+        fields = ['name', 'description', 'curriculum', 'papers', 'topics', 'sections',
+                  'duration_hours', 'duration_minutes']
         extra_kwargs = {
             # Mandatory when a subject is created; optional on partial updates (PATCH).
             'curriculum': {'required': True},
@@ -273,6 +277,8 @@ class SubjectCreateSerializer(serializers.ModelSerializer):
         """CBE subjects take topics directly; map them onto the hidden container paper."""
         topics = attrs.pop('topics', None)
         sections = attrs.pop('sections', None)
+        duration_hours = attrs.pop('duration_hours', None)
+        duration_minutes = attrs.pop('duration_minutes', None)
         instance = self.instance
         curriculum = attrs.get('curriculum') or (instance.curriculum if instance else None)
 
@@ -310,11 +316,16 @@ class SubjectCreateSerializer(serializers.ModelSerializer):
             # Create the container on creation, on a switch to CBE, or whenever topics are sent.
             if topics is not None or sections is not None or instance is None or container is None \
                     or instance.curriculum != Subject.CURRICULUM_CBE:
-                attrs['papers'] = [{
+                container_paper = {
                     'name': container_name,
                     'topics': topic_list,
                     'sections': section_list,
-                }]
+                }
+                if duration_hours is not None:
+                    container_paper['duration_hours'] = duration_hours
+                if duration_minutes is not None:
+                    container_paper['duration_minutes'] = duration_minutes
+                attrs['papers'] = [container_paper]
         return attrs
 
     def create(self, validated_data):

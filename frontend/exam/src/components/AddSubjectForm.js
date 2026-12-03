@@ -86,12 +86,30 @@ export default function AddSubjectForm({ onSuccess, onRefresh }) {
             showError('Please select a curriculum (8-4-4 or CBE)');
             return;
         }
+        let subjectData;
+        if (curriculum === 'CBE') {
+            // CBE: no papers - the subject holds its topics and sections directly.
+            const cbe = newSubjectPapers[0];
+            const cbeTopics = cbe.topics.map(t => t.trim()).filter(Boolean);
+            if (cbeTopics.length === 0) {
+                showError('Please add at least one topic');
+                return;
+            }
+            subjectData = {
+                name: newSubjectName.trim(),
+                curriculum,
+                duration_hours: cbe.durationHours || 0,
+                duration_minutes: cbe.durationMinutes || 0,
+                topics: cbeTopics,
+                sections: cbe.sections.map(x => x.trim()).filter(Boolean)
+            };
+        } else {
         const validPapers = newSubjectPapers.filter(p => p.name.trim() !== '');
         if (validPapers.length === 0) {
             showError('Please add at least one paper');
             return;
         }
-        const subjectData = {
+        subjectData = {
             name: newSubjectName.trim(),
             curriculum,
             papers: validPapers.map(paper => ({
@@ -104,6 +122,7 @@ export default function AddSubjectForm({ onSuccess, onRefresh }) {
                     : []
             }))
         };
+        }
         try {
             const result = await subjectService.createSubject(subjectData);
             showSuccess(`Subject "${newSubjectName}" added successfully!`);
@@ -151,7 +170,8 @@ export default function AddSubjectForm({ onSuccess, onRefresh }) {
                 {/* Papers */}
                 <div className="mb-6">
                     <div className="flex justify-between items-center mb-4">
-                        <h3 className="text-lg font-bold text-gray-800">Papers</h3>
+                        <h3 className="text-lg font-bold text-gray-800">{curriculum === 'CBE' ? 'Topics & Sections' : 'Papers'}</h3>
+                        {curriculum !== 'CBE' && (
                         <button
                             type="button"
                             onClick={addPaper}
@@ -159,10 +179,15 @@ export default function AddSubjectForm({ onSuccess, onRefresh }) {
                         >
                             + Add Paper
                         </button>
+                        )}
                     </div>
+                    {curriculum === 'CBE' && (
+                        <p className="text-xs text-gray-500 mb-3">CBE subjects have no papers: the exam is built directly from the subject's topics and sections.</p>
+                    )}
 
-                    {newSubjectPapers.map((paper, paperIndex) => (
+                    {(curriculum === 'CBE' ? newSubjectPapers.slice(0, 1) : newSubjectPapers).map((paper, paperIndex) => (
                         <div key={paperIndex} className="border border-gray-200 rounded-lg p-4 mb-4">
+                            {curriculum !== 'CBE' && (<>
                             <div className="flex justify-between items-center mb-3">
                                 <h4 className="text-md font-semibold text-gray-700">Paper {paperIndex + 1}</h4>
                                 {newSubjectPapers.length > 1 && (
@@ -187,6 +212,7 @@ export default function AddSubjectForm({ onSuccess, onRefresh }) {
                                     placeholder="e.g., Paper 1"
                                 />
                             </div>
+                            </>)}
 
                             {/* Duration */}
                             <div className="flex gap-3 mb-3">
