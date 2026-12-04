@@ -59,6 +59,39 @@ export const updateRollout = async (rolloutData) => {
     return result.data;
 };
 
+const parseApiError = async (response) => {
+    const text = await response.text();
+    try {
+        const parsed = JSON.parse(text);
+        return friendlyErrorMessage(parsed.message || parsed.error || text);
+    } catch (e) {
+        return friendlyErrorMessage(text || `HTTP error! status: ${response.status}`);
+    }
+};
+
+// Preview what converting an 8-4-4 subject to CBE will do (no changes are made)
+export const getCbeConversionPreview = async (subjectId) => {
+    const response = await fetch(`${API_BASE_URL}/subjects/${subjectId}/convert-to-cbe`, {
+        method: 'GET',
+        headers: getHeaders(),
+    });
+    if (!response.ok) throw new Error(await parseApiError(response));
+    const result = await response.json();
+    return result.data;
+};
+
+// Convert an 8-4-4 subject to CBE. This is permanent and cannot be reversed.
+export const convertSubjectToCbe = async (subjectId) => {
+    const response = await fetch(`${API_BASE_URL}/subjects/${subjectId}/convert-to-cbe`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ confirm: true }),
+    });
+    if (!response.ok) throw new Error(await parseApiError(response));
+    const result = await response.json();
+    return result.data;
+};
+
 // Get single subject by ID
 export const getSubjectById = async (subjectId) => {
     try {

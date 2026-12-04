@@ -20,6 +20,7 @@ import * as questionService from '../services/questionService';
 import * as authService from '../services/authService';
 import { getPrintableDocument } from '../services/paperService';
 import { useError } from '../contexts/ErrorContext';
+import ConvertToCbe from './ConvertToCbe';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api';
 
@@ -779,39 +780,24 @@ export default function EditorDashboard({ onLogout }) {
 
                             {/* Curriculum */}
                             <div>
-                                <label className="block text-sm font-bold text-gray-700 mb-2">
-                                    Curriculum *
-                                </label>
-                                <div className="flex gap-3">
-                                    {[{ value: '844', label: '8-4-4' }, { value: 'CBE', label: 'CBE' }].map(c => (
-                                        <label
-                                            key={c.value}
-                                            className={`flex-1 flex items-center gap-2 px-4 py-3 border-2 rounded-lg cursor-pointer transition ${
-                                                (editSubjectData.curriculum || '844') === c.value
-                                                    ? 'border-green-600 bg-green-50 text-green-800'
-                                                    : 'border-gray-300 text-gray-700 hover:border-gray-400'
-                                            }`}
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="edit-subject-curriculum-full"
-                                                value={c.value}
-                                                checked={(editSubjectData.curriculum || '844') === c.value}
-                                                onChange={() => setEditSubjectData(prev => ({ ...prev, curriculum: c.value }))}
-                                                className="w-4 h-4 text-green-600"
-                                            />
-                                            <span className="font-semibold">{c.label}</span>
-                                        </label>
-                                    ))}
-                                </div>
+                                <ConvertToCbe
+                                    subject={{ id: editSubjectData.id, name: editSubjectData.name, curriculum: editSubjectData.curriculum }}
+                                    onConverted={() => {
+                                        setShowFullEditModal(false);
+                                        setEditSubjectData(null);
+                                        setSelectedPaperIndices([]);
+                                        loadSubjects();
+                                    }}
+                                />
                             </div>
 
                             {/* Papers Section */}
                             <div className="space-y-4">
                                 <div className="flex items-center justify-between">
                                     <label className="text-sm font-bold text-gray-700">
-                                        Papers * (at least one required)
+                                        {editSubjectData.curriculum === 'CBE' ? 'Topics & Sections' : 'Papers * (at least one required)'}
                                     </label>
+                                    {editSubjectData.curriculum !== 'CBE' && (
                                     <button
                                         onClick={handleAddEditPaper}
                                         className="flex items-center space-x-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition text-sm"
@@ -821,6 +807,7 @@ export default function EditorDashboard({ onLogout }) {
                                         </svg>
                                         <span>Add Paper</span>
                                     </button>
+                                    )}
                                 </div>
 
                                 {editSubjectData.papers.map((paper, paperIndex) => {

@@ -11,10 +11,10 @@ from django.db import transaction
 from django.db.models import Prefetch
 from django.core.exceptions import ValidationError
 
-from .models import Subject, Paper, Section, Topic
+from .models import Subject, Paper, Section, Topic, Question, GeneratedPaper
 from .serializers import (
     SubjectSerializer, SubjectCreateSerializer, PaperSerializer,
-    SectionSerializer, TopicSerializer
+    SectionSerializer, TopicSerializer, CBE_DEFAULT_PAPER_NAME
 )
 from .utils import success_response, error_response
 
@@ -100,6 +100,144 @@ def subject_rollout(request):
         'Rollout visibility updated successfully',
         SubjectSerializer(updated_subject).data,
     )
+
+
+
+# ==================== 8-4-4 -> CBE CONVERSION ====================
+
+def _norm(name):
+    return (name or '').strip().lower()
+
+
+def _cbe_conversion_summary(subject):
+    """Describe what converting this subject to CBE would do (no changes made)."""
+    papers = list(subject.papers.all())
+    topic_names, section_names = set(), set()
+    topic_total = section_total = 0
+    for paper in papers:
+        for t in paper.topics.all():
+            topic_total += 1
+            topic_names.add(_norm(t.name))
+        for sec in paper.sections.all():
+            section_total += 1
+            section_names.add(_norm(sec.name))
+    return {
+        'subject_id': str(subject.id),
+        'subject_name': subject.name,
+        'curriculum': subject.curriculum,
+        'papers': len(papers),
+        'paper_names': [p.name for p in papers],
+        'topics_before': topic_total,
+        'topics_after': len(topic_names),
+        'sections_before': section_total,
+        'sections_after': len(section_names),
+        'questions': Question.objects.filter(subject=subject).count(),
+        'generated_papers': GeneratedPaper.objects.filter(paper__subject=subject).count(),
+    }
+
+
+def convert_subject_to_cbe_service(subject, user=None):
+    """Irreversibly convert an 8-4-4 subject to CBE (must run inside a transaction).
+
+    All papers are merged into one container paper so that nothing is lost:
+      * topics/sections with the same name (case-insensitive) are merged, the rest are moved
+      * every question is re-pointed to the container paper and merged topic/section
+      * generated-paper history is re-pointed to the container paper
+    Only papers that are verifiably empty afterwards are removed.
+    """
+    papers = list(subject.papers.order_by('created_at', 'name'))
+    if not papers:
+        container = Paper.objects.create(
+            subject=subject, name=CBE_DEFAULT_PAPER_NAME, created_by=user
+        )
+        papers = [container]
+    container, others = papers[0], papers[1:]
+
+    topic_by_key = {_norm(t.name): t for t in container.topics.all()}
+    section_by_key = {_norm(x.name): x for x in container.sections.all()}
+    next_order = max([x.order for x in section_by_key.values()] or [-1]) + 1
+
+    for paper in others:
+        for topic in list(paper.topics.all()):
+            target = topic_by_key.get(_norm(topic.name))
+            if target is None:
+                topic.paper = container
+                topic.save(update_fields=['paper', 'updated_at'])
+                topic_by_key[_norm(topic.name)] = topic
+            else:
+                Question.objects.filter(topic=topic).update(topic=target, paper=container)
+                if topic.is_active and not target.is_active:
+                    target.is_active = True
+                    target.save(update_fields=['is_active', 'updated_at'])
+        for section in list(paper.sections.all()):
+            target = section_by_key.get(_norm(section.name))
+            if target is None:
+                section.paper = container
+                section.order = next_order
+                next_order += 1
+                section.save(update_fields=['paper', 'order', 'updated_at'])
+                section_by_key[_norm(section.name)] = section
+            else:
+                Question.objects.filter(section=section).update(section=target)
+        Question.objects.filter(paper=paper).update(paper=container)
+        GeneratedPaper.objects.filter(paper=paper).update(paper=container)
+
+    # Remove the merged papers, but only once they are proven to hold nothing of value.
+    for paper in others:
+        if (Question.objects.filter(paper=paper).exists()
+                or GeneratedPaper.objects.filter(paper=paper).exists()
+                or Question.objects.filter(topic__paper=paper).exists()):
+            raise ValidationError(f'Paper "{paper.name}" still has data after merging; conversion aborted.')
+    container.is_active = any(p.is_active for p in papers)
+    container.is_rollout_enabled = any(p.is_rollout_enabled for p in papers)
+    for paper in others:
+        paper.delete()
+    container.name = CBE_DEFAULT_PAPER_NAME
+    container.save()
+
+    subject.curriculum = Subject.CURRICULUM_CBE
+    subject.save(update_fields=['curriculum', 'updated_at'])
+    return subject
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def subject_convert_to_cbe(request, subject_id):
+    """
+    GET  /api/subjects/<id>/convert-to-cbe  - preview what the conversion will do
+    POST /api/subjects/<id>/convert-to-cbe  - perform it (body: {"confirm": true}); NOT reversible
+    """
+    if not _is_staff_user(request):
+        return error_response('Only admin or editor users can convert a subject to CBE',
+                              status=status.HTTP_403_FORBIDDEN)
+    try:
+        with transaction.atomic():
+            subject = Subject.objects.select_for_update().get(id=subject_id)
+            if subject.curriculum == Subject.CURRICULUM_CBE:
+                return error_response('This subject is already CBE',
+                                      status=status.HTTP_400_BAD_REQUEST)
+
+            summary = _cbe_conversion_summary(subject)
+            if request.method == 'GET':
+                return success_response('Conversion preview', summary)
+
+            if request.data.get('confirm') is not True:
+                return error_response('Confirmation required: send {"confirm": true}',
+                                      status=status.HTTP_400_BAD_REQUEST)
+
+            logger.warning(f"[SUBJECT] Converting '{subject.name}' to CBE by {request.user.phone_number}: {summary}")
+            convert_subject_to_cbe_service(subject, user=request.user)
+    except Subject.DoesNotExist:
+        return error_response('Subject not found', status=status.HTTP_404_NOT_FOUND)
+    except ValidationError as exc:
+        return error_response(str(exc.messages[0] if hasattr(exc, 'messages') else exc),
+                              status=status.HTTP_409_CONFLICT)
+
+    converted = _subject_queryset_for_user(request).get(id=subject_id)
+    return success_response('Subject converted to CBE', {
+        'subject': SubjectSerializer(converted).data,
+        'summary': summary,
+    })
 
 
 # ==================== COMBINED VIEWS FOR REST API ====================

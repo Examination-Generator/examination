@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import * as subjectService from '../services/subjectService';
 import { useError } from '../contexts/ErrorContext';
+import ConvertToCbe from './ConvertToCbe';
 
 export const CURRICULA = [
     { value: '844', label: '8-4-4' },
@@ -94,7 +95,7 @@ export default function SubjectsTab({ onEditSubject }) {
         if (!editingItem) return;
         try {
             const { type, data } = editingItem;
-            if (type === 'subject') await subjectService.updateSubject(data.id, { name: data.name, curriculum: data.curriculum || '844' });
+            if (type === 'subject') await subjectService.updateSubject(data.id, { name: data.name });
             else if (type === 'paper') await subjectService.updatePaper(data.subject.id, data.paper.id, { name: data.paper.name });
             else if (type === 'topic') await subjectService.updateTopic(data.topic.id, { name: data.topic.name });
             else if (type === 'section') await subjectService.updateSection(data.section.id, { name: data.section.name });
@@ -531,19 +532,8 @@ export default function SubjectsTab({ onEditSubject }) {
                             className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none mb-4" />
                         {editingItem.type === 'subject' && (
                             <div className="mb-4">
-                                <label className="block text-sm font-bold text-gray-700 mb-2">Curriculum</label>
-                                <div className="flex gap-3">
-                                    {CURRICULA.map(c => {
-                                        const current = editingItem.data.curriculum || '844';
-                                        return (
-                                            <label key={c.value} className={`flex-1 flex items-center gap-2 px-4 py-3 border-2 rounded-lg cursor-pointer transition ${current === c.value ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-gray-300 text-gray-700'}`}>
-                                                <input type="radio" name="edit-subject-curriculum" value={c.value} checked={current === c.value}
-                                                    onChange={() => setEditingItem(prev => ({ ...prev, data: { ...prev.data, curriculum: c.value } }))} className="w-4 h-4" />
-                                                <span className="font-semibold">{c.label}</span>
-                                            </label>
-                                        );
-                                    })}
-                                </div>
+                                <ConvertToCbe subject={editingItem.data}
+                                    onConverted={() => { setEditingItem(null); load(); }} />
                             </div>
                         )}
                         <div className="flex gap-3">

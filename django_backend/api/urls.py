@@ -50,6 +50,7 @@ urlpatterns = [
     # SUBJECT ROUTES 
     path('subjects', subject_views.subjects_list_create, name='subjects-list-create'),
     path('subjects/rollout', subject_views.subject_rollout, name='subject-rollout'),
+    path('subjects/<uuid:subject_id>/convert-to-cbe', subject_views.subject_convert_to_cbe, name='subject-convert-to-cbe'),
     path('subjects/<uuid:subject_id>', subject_views.subject_detail, name='subject-detail'),
     
     # Paper routes

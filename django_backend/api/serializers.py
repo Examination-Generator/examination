@@ -222,6 +222,13 @@ class SubjectSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'description', 'curriculum', 'is_active', 'is_rollout_enabled', 'papers', 'topics', 'sections', 'created_at']
         read_only_fields = ['id', 'created_at']
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.curriculum == Subject.CURRICULUM_CBE:
+            # CBE has no papers from the user's point of view; only the container is exposed.
+            data['papers'] = [p for p in data['papers'] if p.get('is_active', True)][:1] or data['papers'][:1]
+        return data
+
     def get_topics(self, obj):
         if obj.curriculum != Subject.CURRICULUM_CBE:
             return []
@@ -282,13 +289,33 @@ class SubjectCreateSerializer(serializers.ModelSerializer):
         instance = self.instance
         curriculum = attrs.get('curriculum') or (instance.curriculum if instance else None)
 
-        if curriculum == Subject.CURRICULUM_CBE:
-            existing_papers = list(instance.papers.all()) if instance else []
-            if instance and instance.curriculum != Subject.CURRICULUM_CBE and len(existing_papers) > 1:
+        # The curriculum of an existing subject can never be changed through a plain update.
+        # 8-4-4 -> CBE goes through the dedicated, confirmed conversion endpoint
+        # (it merges papers safely) and CBE -> 8-4-4 is not allowed at all.
+        if instance and 'curriculum' in attrs and attrs['curriculum'] != instance.curriculum:
+            if instance.curriculum == Subject.CURRICULUM_CBE:
                 raise serializers.ValidationError({
-                    'curriculum': 'This subject has several papers. Remove the extra papers '
-                                  'before changing it to CBE (CBE subjects have no papers).'
+                    'curriculum': 'A CBE subject cannot be changed back to 8-4-4.'
                 })
+            raise serializers.ValidationError({
+                'curriculum': 'Use "Convert to CBE" to move an 8-4-4 subject to CBE.'
+            })
+
+        if curriculum == Subject.CURRICULUM_CBE:
+            # CBE subjects have a single hidden container paper. If a client sends a papers
+            # list (older edit screens), collapse it onto that container instead of letting it
+            # create or delete papers.
+            sent_papers = attrs.pop('papers', None)
+            if sent_papers and topics is None and sections is None:
+                first = sent_papers[0] if isinstance(sent_papers[0], dict) else {}
+                topics = first.get('topics')
+                sections = first.get('sections')
+                if duration_hours is None:
+                    duration_hours = first.get('duration_hours', first.get('durationHours'))
+                if duration_minutes is None:
+                    duration_minutes = first.get('duration_minutes', first.get('durationMinutes'))
+
+            existing_papers = list(instance.papers.all()) if instance else []
             container = existing_papers[0] if existing_papers else None
             container_name = container.name if container else CBE_DEFAULT_PAPER_NAME
 

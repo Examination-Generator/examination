@@ -1,0 +1,113 @@
+import React, { useState } from 'react';
+import * as subjectService from '../services/subjectService';
+import { useError } from '../contexts/ErrorContext';
+
+/**
+ * Curriculum display for an existing subject.
+ *  - CBE subjects: locked badge (CBE can never be changed back to 8-4-4).
+ *  - 8-4-4 subjects: "Convert to CBE" button -> warning + typed confirmation.
+ * The conversion is permanent: all papers are merged into the subject's topics and sections.
+ */
+export default function ConvertToCbe({ subject, onConverted }) {
+    const { showError, showSuccess } = useError();
+    const [open, setOpen] = useState(false);
+    const [preview, setPreview] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [converting, setConverting] = useState(false);
+    const [typedName, setTypedName] = useState('');
+
+    const isCbe = subject?.curriculum === 'CBE';
+
+    const openDialog = async () => {
+        setLoading(true);
+        try {
+            setPreview(await subjectService.getCbeConversionPreview(subject.id));
+            setTypedName('');
+            setOpen(true);
+        } catch (err) {
+            showError(err.message || 'Could not load the conversion details');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const closeDialog = () => { if (!converting) setOpen(false); };
+
+    const confirm = async () => {
+        setConverting(true);
+        try {
+            const result = await subjectService.convertSubjectToCbe(subject.id);
+            showSuccess(`"${subject.name}" is now a CBE subject.`);
+            setOpen(false);
+            if (onConverted) onConverted(result?.subject);
+        } catch (err) {
+            showError(err.message || 'Conversion failed. Nothing was changed.');
+        } finally {
+            setConverting(false);
+        }
+    };
+
+    const nameMatches = !!preview && typedName.trim() === (preview.subject_name || '').trim();
+
+    return (
+        <div>
+            <label className="block text-sm font-bold text-gray-700 mb-2">Curriculum</label>
+            {isCbe ? (
+                <div className="flex items-center gap-3">
+                    <span className="px-4 py-2 rounded-lg border-2 border-purple-300 bg-purple-50 text-purple-800 font-semibold">CBE</span>
+                    <span className="text-xs text-gray-500">Locked: a CBE subject cannot be changed back to 8-4-4.</span>
+                </div>
+            ) : (
+                <div className="flex items-center gap-3 flex-wrap">
+                    <span className="px-4 py-2 rounded-lg border-2 border-amber-300 bg-amber-50 text-amber-800 font-semibold">8-4-4</span>
+                    <button type="button" onClick={openDialog} disabled={loading}
+                        className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition disabled:opacity-50">
+                        {loading ? 'Checking...' : 'Convert to CBE...'}
+                    </button>
+                </div>
+            )}
+
+            {open && preview && (
+                <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
+                    <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
+                        <h3 className="text-xl font-bold text-red-700 mb-3">⚠️ Convert "{preview.subject_name}" to CBE?</h3>
+                        <p className="text-sm text-gray-700 mb-3">
+                            <span className="font-bold">This is permanent and cannot be undone.</span> A CBE subject has no papers,
+                            only topics and sections, and it can never be changed back to 8-4-4.
+                        </p>
+                        <ul className="text-sm text-gray-700 list-disc pl-5 space-y-1 mb-4">
+                            <li>
+                                The <b>{preview.papers}</b> paper{preview.papers === 1 ? '' : 's'}
+                                {preview.paper_names?.length ? ` (${preview.paper_names.join(', ')})` : ''} will be merged and hidden. Paper selection will no longer exist for this subject.
+                            </li>
+                            <li>
+                                Topics become <b>{preview.topics_after}</b> and sections <b>{preview.sections_after}</b>
+                                {(preview.topics_after < preview.topics_before || preview.sections_after < preview.sections_before)
+                                    ? ' (topics/sections with the same name in different papers are combined).' : '.'}
+                            </li>
+                            <li>All <b>{preview.questions}</b> existing question{preview.questions === 1 ? '' : 's'} are kept and moved under the merged topics and sections.</li>
+                            <li>Previously generated papers ({preview.generated_papers}) are kept.</li>
+                            <li>From now on, papers for this subject are generated by selecting topics only.</li>
+                        </ul>
+                        <label className="block text-sm font-semibold text-gray-700 mb-1">
+                            Type the subject name <span className="font-mono bg-gray-100 px-1 rounded">{preview.subject_name}</span> to confirm
+                        </label>
+                        <input value={typedName} onChange={e => setTypedName(e.target.value)} disabled={converting}
+                            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 outline-none mb-4"
+                            placeholder="Subject name" autoFocus />
+                        <div className="flex gap-3">
+                            <button type="button" onClick={confirm} disabled={!nameMatches || converting}
+                                className="flex-1 bg-red-600 hover:bg-red-700 text-white py-3 rounded-lg font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed">
+                                {converting ? 'Converting...' : 'Permanently convert to CBE'}
+                            </button>
+                            <button type="button" onClick={closeDialog} disabled={converting}
+                                className="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-800 py-3 rounded-lg font-semibold transition">
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
