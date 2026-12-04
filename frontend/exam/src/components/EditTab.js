@@ -72,6 +72,7 @@ export default function EditTab({ existingSubjects }) {
         if (filterStatus !== 'all') params.isActive = filterStatus === 'active' ? 'true' : 'false';
         if (filterType === 'nested')     params.isNested = 'true';
         if (filterType === 'standalone') params.isNested = 'false';
+        if (['essay', 'graph', 'map', 'mcq'].includes(filterType)) params.type = filterType;
         if (debouncedSearch.length >= 2) params.search = debouncedSearch.trim();
         return params;
     }, [

@@ -13,6 +13,7 @@ const INITIAL_STATE = {
     editIsEssayQuestion:        false,
     editIsGraphQuestion:        false,
     editIsMapQuestion:          false,
+    editIsMcqQuestion:          false,
     editQuestionInlineImages:   [],
     editAnswerInlineImages:     [],
     editQuestionImagePositions: {},
@@ -39,9 +40,10 @@ function editFormReducer(state, action) {
                 editSection:                q.section                 || '',
                 editIsActive:               q.is_active               !== false,
                 editIsNested:               q.is_nested               === true,
-                editIsEssayQuestion:        q.is_essay_question       === true,
-                editIsGraphQuestion:        q.is_graph_question       === true,
-                editIsMapQuestion:          q.is_map_question         === true,
+                editIsEssayQuestion:        (q.is_essay === true || q.is_essay_question === true),
+                editIsGraphQuestion:        (q.is_graph === true || q.is_graph_question === true),
+                editIsMapQuestion:          (q.is_map === true || q.is_map_question === true),
+                editIsMcqQuestion:          q.is_mcq                  === true,
                 editQuestionInlineImages:   q.question_inline_images  || [],
                 editAnswerInlineImages:     q.answer_inline_images    || [],
                 editQuestionImagePositions: q.question_image_positions || {},
@@ -114,6 +116,7 @@ export function useEditForm() {
     const setEditIsEssayQuestion        = useMemo(() => makeFieldSetter('editIsEssayQuestion'),        [makeFieldSetter]);
     const setEditIsGraphQuestion        = useMemo(() => makeFieldSetter('editIsGraphQuestion'),        [makeFieldSetter]);
     const setEditIsMapQuestion          = useMemo(() => makeFieldSetter('editIsMapQuestion'),          [makeFieldSetter]);
+    const setEditIsMcqQuestion          = useMemo(() => makeFieldSetter('editIsMcqQuestion'),          [makeFieldSetter]);
     const setEditQuestionInlineImages   = useMemo(() => makeFieldSetter('editQuestionInlineImages'),   [makeFieldSetter]);
     const setEditAnswerInlineImages     = useMemo(() => makeFieldSetter('editAnswerInlineImages'),     [makeFieldSetter]);
     const setEditQuestionImagePositions = useMemo(() => makeFieldSetter('editQuestionImagePositions'), [makeFieldSetter]);
@@ -139,6 +142,7 @@ export function useEditForm() {
         editIsEssayQuestion:        state.editIsEssayQuestion,
         editIsGraphQuestion:        state.editIsGraphQuestion,
         editIsMapQuestion:          state.editIsMapQuestion,
+        editIsMcqQuestion:          state.editIsMcqQuestion,
         editQuestionInlineImages:   state.editQuestionInlineImages,
         editAnswerInlineImages:     state.editAnswerInlineImages,
         editQuestionImagePositions: state.editQuestionImagePositions,
@@ -161,6 +165,7 @@ export function useEditForm() {
         setEditIsEssayQuestion,
         setEditIsGraphQuestion,
         setEditIsMapQuestion,
+        setEditIsMcqQuestion,
         setEditQuestionInlineImages,
         setEditAnswerInlineImages,
         setEditQuestionImagePositions,
@@ -191,6 +196,7 @@ export function useEditForm() {
         setEditIsEssayQuestion,
         setEditIsGraphQuestion,
         setEditIsMapQuestion,
+        setEditIsMcqQuestion,
         setEditQuestionInlineImages,
         setEditAnswerInlineImages,
         setEditQuestionImagePositions,

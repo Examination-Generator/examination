@@ -46,6 +46,7 @@ export default function QuestionForm({
         isEssayQuestion, setIsEssayQuestion,
         isGraphQuestion, setIsGraphQuestion,
         isMapQuestion, setIsMapQuestion,
+        isMcqQuestion, setIsMcqQuestion,
         questionInlineImages, setQuestionInlineImages,
         answerInlineImages, setAnswerInlineImages,
         questionImagePositions, setQuestionImagePositions,
@@ -456,6 +457,7 @@ export default function QuestionForm({
                 is_essay: isEssayQuestion,
                 is_graph: isGraphQuestion,
                 is_map: isMapQuestion,
+                is_mcq: isMcqQuestion,
                 is_active: isQuestionActive,
                 question_inline_images: questionInlineImages,
                 answer_inline_images: answerInlineImages,
@@ -645,6 +647,7 @@ export default function QuestionForm({
                     isEssayQuestion={isEssayQuestion} setIsEssayQuestion={setIsEssayQuestion}
                     isGraphQuestion={isGraphQuestion} setIsGraphQuestion={setIsGraphQuestion}
                     isMapQuestion={isMapQuestion} setIsMapQuestion={setIsMapQuestion}
+                    isMcqQuestion={isMcqQuestion} setIsMcqQuestion={setIsMcqQuestion}
                 />
 
                 {/* Submit */}

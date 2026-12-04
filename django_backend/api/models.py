@@ -495,6 +495,10 @@ class Question(models.Model):
             default=False,
             help_text='True if this question is an essay type.'
         )
+    is_mcq = models.BooleanField(
+            default=False,
+            help_text='True if this question is a multiple-choice question (answer is chosen from options).'
+        )
     # MCQ options (for multiple choice questions)
     options = models.JSONField(null=True, blank=True)
     correct_answer = models.TextField(null=True, blank=True)

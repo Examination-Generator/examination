@@ -98,6 +98,7 @@ export const getPaginatedQuestions = async (filters = {}, signal = null) => {
         if (filters.section) params.append('section', filters.section);
         if (filters.isActive !== undefined) params.append('isActive', filters.isActive);
         if (filters.search) params.append('search', filters.search);
+        if (filters.type) params.append('type', filters.type);
 
         const url = `${API_BASE_URL}/questions/paginated/${params.toString() ? '?' + params.toString() : ''}`;
 

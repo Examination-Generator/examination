@@ -6,6 +6,7 @@ const QuestionFlags = memo(function QuestionFlags({
     isEssayQuestion, setIsEssayQuestion,
     isGraphQuestion, setIsGraphQuestion,
     isMapQuestion, setIsMapQuestion,
+    isMcqQuestion, setIsMcqQuestion,
 }) {
     const flags = [
         {
@@ -40,6 +41,14 @@ const QuestionFlags = memo(function QuestionFlags({
             activeText: '✓ Map question - requires map-based response',
             inactiveText: 'Not a map question',
         },
+        {
+            label: 'This is an MCQ (Multiple Choice)',
+            checked: !!isMcqQuestion,
+            onChange: setIsMcqQuestion,
+            activeColor: 'rose',
+            activeText: '✓ MCQ - answer is chosen from given options',
+            inactiveText: 'Not a multiple choice question',
+        },
     ];
 
     const colorMap = {
@@ -47,6 +56,7 @@ const QuestionFlags = memo(function QuestionFlags({
         yellow: { border: '#f59e0b', bg: '#fef3c7', text: '#b45309' },
         cyan:   { border: '#06b6d4', bg: '#cffafe', text: '#0e7490' },
         emerald:{ border: '#059669', bg: '#bbf7d0', text: '#065f46' },
+        rose:   { border: '#e11d48', bg: '#ffe4e6', text: '#9f1239' },
     };
 
     return (
@@ -76,7 +86,7 @@ const QuestionFlags = memo(function QuestionFlags({
             </div>
 
             {/* Other flags — grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
                 {flags.map(flag => {
                     const colors = colorMap[flag.activeColor];
                     return (

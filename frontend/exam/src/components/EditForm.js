@@ -100,6 +100,7 @@ export default function EditForm({ editState, onSaved, onDeleted, onCancel }) {
         editIsEssayQuestion, setEditIsEssayQuestion,
         editIsGraphQuestion, setEditIsGraphQuestion,
         editIsMapQuestion, setEditIsMapQuestion,
+        editIsMcqQuestion, setEditIsMcqQuestion,
         editQuestionInlineImages, setEditQuestionInlineImages,
         editAnswerInlineImages, setEditAnswerInlineImages,
         editQuestionImagePositions,
@@ -338,6 +339,7 @@ export default function EditForm({ editState, onSaved, onDeleted, onCancel }) {
                 is_essay: editIsEssayQuestion,
                 is_graph: editIsGraphQuestion,
                 is_map: editIsMapQuestion,
+                is_mcq: editIsMcqQuestion,
                 question_inline_images: editQuestionInlineImages,
                 answer_inline_images: editAnswerInlineImages,
                 question_image_positions: editQuestionImagePositions,
@@ -597,6 +599,7 @@ export default function EditForm({ editState, onSaved, onDeleted, onCancel }) {
                     isEssayQuestion={editIsEssayQuestion} setIsEssayQuestion={setEditIsEssayQuestion}
                     isGraphQuestion={editIsGraphQuestion} setIsGraphQuestion={setEditIsGraphQuestion}
                     isMapQuestion={editIsMapQuestion} setIsMapQuestion={setEditIsMapQuestion}
+                    isMcqQuestion={editIsMcqQuestion} setIsMcqQuestion={setEditIsMcqQuestion}
                 />
             </form>
         </>

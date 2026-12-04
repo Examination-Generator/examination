@@ -9,6 +9,7 @@ export function useQuestionForm() {
     const [isEssayQuestion, setIsEssayQuestion] = useState(false);
     const [isGraphQuestion, setIsGraphQuestion] = useState(false);
     const [isMapQuestion, setIsMapQuestion] = useState(false);
+    const [isMcqQuestion, setIsMcqQuestion] = useState(false);
 
     // Inline images
     const [questionInlineImages, setQuestionInlineImages] = useState([]);
@@ -35,6 +36,7 @@ export function useQuestionForm() {
         setIsEssayQuestion(false);
         setIsGraphQuestion(false);
         setIsMapQuestion(false);
+        setIsMcqQuestion(false);
         setQuestionInlineImages([]);
         setAnswerInlineImages([]);
         setQuestionImagePositions({});
@@ -56,6 +58,7 @@ export function useQuestionForm() {
         isEssayQuestion, setIsEssayQuestion,
         isGraphQuestion, setIsGraphQuestion,
         isMapQuestion, setIsMapQuestion,
+        isMcqQuestion, setIsMcqQuestion,
         // Images
         questionInlineImages, setQuestionInlineImages,
         answerInlineImages, setAnswerInlineImages,

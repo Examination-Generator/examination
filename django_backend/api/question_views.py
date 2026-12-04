@@ -328,7 +328,8 @@ def list_questions_paginated(request):
     ).only(
         'id', 'subject_id', 'paper_id', 'topic_id', 'section_id', 'created_by_id',
         'marks', 'question_type', 'kcse_question_type', 'paper2_category',
-        'difficulty', 'is_nested', 'is_active', 'times_used', 'created_at'
+        'difficulty', 'is_nested', 'is_active', 'times_used', 'created_at',
+        'is_graph', 'is_essay', 'is_map', 'is_mcq'
     )
     
     if subject_id:
@@ -1759,6 +1760,7 @@ def questions_paginated(request):
     - topic: filter by topic UUID
     - section: filter by section UUID
     - isActive: filter by active status (true/false)
+    - type: filter by question flag (mcq, map, essay, graph)
     - search: search in question text
     """
     try:
@@ -1794,6 +1796,11 @@ def questions_paginated(request):
         if is_active is not None:
             is_active_bool = is_active.lower() == 'true'
             queryset = queryset.filter(is_active=is_active_bool)
+        
+        # Filter by question flag (mcq / map / essay / graph)
+        flag_type = request.GET.get('type')
+        if flag_type in ('mcq', 'map', 'essay', 'graph'):
+            queryset = queryset.filter(**{f'is_{flag_type}': True})
         
         search = request.GET.get('search')
         if search:

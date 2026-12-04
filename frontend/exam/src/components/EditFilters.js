@@ -80,6 +80,8 @@ const EditFilters = memo(function EditFilters({
                         <option value="standalone">◉ Standalone Only</option>
                         <option value="essay">✎ Essay Only</option>
                         <option value="graph">📈 Graph Only</option>
+                        <option value="map">🗺️ Map Only</option>
+                        <option value="mcq">🔘 MCQ Only</option>
                     </select>
                 </div>
 

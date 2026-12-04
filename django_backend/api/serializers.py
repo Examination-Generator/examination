@@ -625,6 +625,7 @@ class QuestionListSerializer(serializers.ModelSerializer):
                   'question_answer_lines', 'answer_answer_lines',
                   'marks', 'question_type', 'kcse_question_type', 'paper2_category',
                   'difficulty', 'is_nested', 'is_active', 'times_used',
+                  'is_graph', 'is_essay', 'is_map', 'is_mcq',
                   'created_by', 'created_by_name', 'created_at']
         read_only_fields = ['id', 'created_at', 'times_used']
 
@@ -648,6 +649,7 @@ class QuestionListLightweightSerializer(serializers.ModelSerializer):
                   'topic', 'topic_name', 'section', 'section_name',
                   'marks', 'question_type', 'kcse_question_type', 'paper2_category',
                   'difficulty', 'is_nested', 'is_active', 'times_used',
+                  'is_graph', 'is_essay', 'is_map', 'is_mcq',
                   'created_by', 'created_by_name', 'created_at']
         read_only_fields = ['id', 'created_at', 'times_used']
 
@@ -690,6 +692,7 @@ class QuestionDetailSerializer(serializers.ModelSerializer):
                   'question_type', 'kcse_question_type', 'paper2_category', 'difficulty', 'marks',
                   'options', 'correct_answer', 'answer_explanation',
                   'is_nested', 'is_active', 'times_used', 'last_used',
+                  'is_graph', 'is_essay', 'is_map', 'is_mcq',
                   'created_by', 'created_by_name', 'created_at', 'updated_at']
         read_only_fields = ['id', 'created_at', 'updated_at', 'times_used', 'last_used']
 
@@ -700,6 +703,7 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
     is_graph = serializers.BooleanField(required=False, allow_null=True, default=False)
     is_essay = serializers.BooleanField(required=False, allow_null=True, default=False)
     is_map = serializers.BooleanField(required=False, allow_null=True, default=False)
+    is_mcq = serializers.BooleanField(required=False, allow_null=True, default=False)
 
     class Meta:
         model = Question
@@ -710,7 +714,7 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
                   'question_answer_lines', 'answer_answer_lines',
                   'question_type', 'kcse_question_type', 'paper2_category', 'difficulty', 'marks',
                   'options', 'correct_answer', 'answer_explanation',
-                  'is_nested', 'is_active', 'is_graph', 'is_essay', 'is_map']
+                  'is_nested', 'is_active', 'is_graph', 'is_essay', 'is_map', 'is_mcq']
     
     def validate(self, data):
         """Validate relationships between subject, paper, topic, section"""

@@ -56,6 +56,8 @@ export function useSearchQuestions(searchQuery, filters, enabled = true) {
         if (filters.editFilterType === 'standalone') filtered = filtered.filter(q => q.is_nested !== true);
         if (filters.editFilterType === 'essay') filtered = filtered.filter(q => q.is_essay_question === true || q.is_essay === true);
         if (filters.editFilterType === 'graph') filtered = filtered.filter(q => q.is_graph_question === true || q.is_graph === true);
+        if (filters.editFilterType === 'map') filtered = filtered.filter(q => q.is_map === true);
+        if (filters.editFilterType === 'mcq') filtered = filtered.filter(q => q.is_mcq === true);
       }
 
       return filtered;
