@@ -20,8 +20,8 @@ from .process_text import (
     render_mix_token,
     split_matrix_cells,
     render_space_token,
-    render_with_columns,
-    has_column_block,
+    render_columns_block,
+    COLUMNS_TOKEN_PATTERN,
     render_formula_token,
     render_roots_in_html,
     render_root_token,
@@ -658,9 +658,6 @@ def _process_question_text(text, images=None, answer_lines=None):
     if not text:
         return ""
 
-    # Answer columns: each segment/column is rendered by this same function, so all tokens work inside columns.
-    if has_column_block(text):
-        return render_with_columns(text, lambda segment: _process_question_text(segment, images, answer_lines))
     
     # Helper function to render nested formatting within fractions and other content
     def render_nested_format(content):
@@ -711,7 +708,7 @@ def _process_question_text(text, images=None, answer_lines=None):
             lines_dict[float(line.get('id', 0))] = line
     
     # Enhanced pattern to include all formatting tags - using more specific patterns for fractions
-    pattern = r'(\*\*.*?\*\*|\*.*?\*|__.*?__|\[SUP\].*?\[/SUP\]|\[SUB\].*?\[/SUB\]|\[FORMULA:[^\]]+\]|' + ROOT_TOKEN_PATTERN + r'|' + SUM_TOKEN_PATTERN + r'|\[TREE:[^\]]+\]|\[PLOT:[^\]]+\]|\[SQRT:[^\]]+\]|\[BRACKET:[^\]]+\]|' + FRAC_TOKEN_PATTERN + r'|' + MIX_TOKEN_PATTERN + r'|\[TABLE:(?:[^\[\]]|\[[^\]]+\])+\]|\[MATRIX:(?:[^\[\]]|\[[^\]]+\])+\]|\[GRAPH:[\d.]+:[\d.]+x[\d.]+cm\]|\[IMAGE:[\d.]+:(?:\d+x\d+|\d+)px\]|\[LINES:[\d.]+\]|\[SPACE:[\d.]+(?::[\d.]+mm)?\])'
+    pattern = r'(\*\*.*?\*\*|\*.*?\*|__.*?__|\[SUP\].*?\[/SUP\]|\[SUB\].*?\[/SUB\]|\[FORMULA:[^\]]+\]|' + ROOT_TOKEN_PATTERN + r'|' + SUM_TOKEN_PATTERN + r'|\[TREE:[^\]]+\]|\[PLOT:[^\]]+\]|\[SQRT:[^\]]+\]|\[BRACKET:[^\]]+\]|' + FRAC_TOKEN_PATTERN + r'|' + MIX_TOKEN_PATTERN + r'|\[TABLE:(?:[^\[\]]|\[[^\]]+\])+\]|\[MATRIX:(?:[^\[\]]|\[[^\]]+\])+\]|\[GRAPH:[\d.]+:[\d.]+x[\d.]+cm\]|\[IMAGE:[\d.]+:(?:\d+x\d+|\d+)px\]|\[LINES:[\d.]+\]|\[SPACE:[\d.]+(?::[\d.]+mm)?\]|' + COLUMNS_TOKEN_PATTERN + r')'
     parts = re.split(pattern, text, flags=re.DOTALL)
     
     result = []
@@ -721,6 +718,13 @@ def _process_question_text(text, images=None, answer_lines=None):
     
     for part in parts:
         if not part:
+            continue
+
+        # Answer columns: [COLS:n|line] ... [COL] ... [/COLS]. A token like any other, so formatting that
+        # wraps it (**bold** ... [COLS..]..[/COLS] ... **) applies to every column as well.
+        if part.startswith('[COLS:') and part.endswith('[/COLS]'):
+            columns_html = render_columns_block(part, render_inner)
+            result.append(columns_html if columns_html is not None else escape(part))
             continue
         
         # Table: [TABLE:RxC:data] or [TABLE:RxC:data:W:widths:H:heights:M:merged]

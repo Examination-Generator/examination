@@ -487,40 +487,50 @@ def render_space_token(part):
     )
 
 
-def has_column_block(text):
-    """True only when text holds a complete, well-formed [COLS:n]...[/COLS] block.
+# One complete [COLS:n|line] ... [COL] ... [/COLS] block, used as a TOKEN in the main render pattern.
+# It is deliberately not split off before formatting is parsed: that lets **bold**, *italic* and __underline__
+# that start before the block and end after it wrap the columns too, e.g.  **Solution: ... [COLS:2]..[/COLS] ... **
+COLUMNS_TOKEN_PATTERN = r'\[COLS:\d+(?:\|line)?\].*?\[/COLS\]'
 
-    The guard must use the same regex as render_with_columns. A loose substring test
-    ('[COLS:' in text and '[/COLS]' in text) passes for damaged tags, render_with_columns then finds no
-    block and hands the whole text back to the caller, which calls it again -> infinite recursion.
+
+def render_columns_block(part, render):
+    """Render ONE complete [COLS:n|line] ... [COL] ... [/COLS] block as a grid of columns.
+
+    ``render`` formats every individual column, so every other token (formulas, fractions, brackets,
+    tables, images, bold...) still works in a column. Returns None when ``part`` is not a well-formed block,
+    so the caller shows it as plain text instead of recursing on it.
     """
-    return bool(text) and _COLUMNS_RE.search(text) is not None
+    match = _COLUMNS_RE.fullmatch(part)
+    if not match:
+        return None
+    columns = [column.removeprefix('\n').removesuffix('\n') for column in match.group(3).split('[COL]')]
+    columns += [''] * (int(match.group(1)) - len(columns))
+    ruled = bool(match.group(2))
+    cells = ''.join(
+        '<div style="white-space:pre-wrap; overflow-wrap:anywhere; min-width:0;'
+        + (' border-left:1px solid #111; padding-left:3mm; margin-left:-3mm;' if ruled and index else '')
+        + f'">{render(column)}</div>'
+        for index, column in enumerate(columns)
+    )
+    return (
+        f'<div class="answer-columns" style="display:grid; grid-template-columns:repeat({len(columns)}, minmax(0, 1fr)); '
+        f'column-gap:6mm; width:100%; align-items:start; margin:4px 0;">{cells}</div>'
+    )
 
 
 def render_with_columns(text, render):
-    """Split text on [COLS:n|line] ... [COL] ... [/COLS] blocks.
+    """Kept for older callers: render every column block in ``text`` and pass the text around them to ``render``.
 
-    ``render`` formats a plain segment (and every individual column), so every
-    other token (formulas, fractions, brackets, tables, images...) still works in a column.
+    The renderers no longer call this (they treat the block as a token), so formatting can span a block.
     """
+    if not _COLUMNS_RE.search(text):
+        return escape(text)
     output = []
     position = 0
     for match in _COLUMNS_RE.finditer(text):
         if match.start() > position:
             output.append(render(text[position:match.start()]))
-        columns = [column.removeprefix('\n').removesuffix('\n') for column in match.group(3).split('[COL]')]
-        columns += [''] * (int(match.group(1)) - len(columns))
-        ruled = bool(match.group(2))
-        cells = ''.join(
-            '<div style="white-space:pre-wrap; overflow-wrap:anywhere; min-width:0;'
-            + (' border-left:1px solid #111; padding-left:3mm; margin-left:-3mm;' if ruled and index else '')
-            + f'">{render(column)}</div>'
-            for index, column in enumerate(columns)
-        )
-        output.append(
-            f'<div class="answer-columns" style="display:grid; grid-template-columns:repeat({len(columns)}, minmax(0, 1fr)); '
-            f'column-gap:6mm; width:100%; align-items:start; margin:4px 0;">{cells}</div>'
-        )
+        output.append(render_columns_block(match.group(0), render))
         position = match.end()
     if position < len(text):
         output.append(render(text[position:]))
@@ -625,9 +635,6 @@ def _process_question_text(text, images=None, answer_lines=None, image_positions
     if not text:
         return ""
 
-    # Answer columns: each segment/column is rendered by this same function, so all tokens work inside columns.
-    if has_column_block(text):
-        return render_with_columns(text, lambda segment: _process_question_text(segment, images, answer_lines, image_positions))
     
     # Helper function to render nested formatting within fractions and other content
     def render_nested_format(content):
@@ -683,7 +690,7 @@ def _process_question_text(text, images=None, answer_lines=None, image_positions
     positions_dict = image_positions or {}
     
     # Enhanced pattern to include all formatting tags - using more specific patterns for fractions
-    pattern = r'(\*\*.*?\*\*|\*.*?\*|__.*?__|\[SUP\].*?\[/SUP\]|\[SUB\].*?\[/SUB\]|\[FORMULA:[^\]]+\]|' + ROOT_TOKEN_PATTERN + r'|' + SUM_TOKEN_PATTERN + r'|\[TREE:[^\]]+\]|\[PLOT:[^\]]+\]|\[SQRT:[^\]]+\]|\[BRACKET:[^\]]+\]|' + FRAC_TOKEN_PATTERN + r'|' + MIX_TOKEN_PATTERN + r'|\[TABLE:(?:[^\[\]]|\[[^\]]+\])+\]|\[MATRIX:(?:[^\[\]]|\[[^\]]+\])+\]|\[GRAPH:[\d.]+:[\d.]+x[\d.]+cm\]|\[IMAGE:[\d.]+:(?:\d+x\d+|\d+)px\]|\[LINES:[\d.]+\]|\[SPACE:[\d.]+(?::[\d.]+mm)?\])'
+    pattern = r'(\*\*.*?\*\*|\*.*?\*|__.*?__|\[SUP\].*?\[/SUP\]|\[SUB\].*?\[/SUB\]|\[FORMULA:[^\]]+\]|' + ROOT_TOKEN_PATTERN + r'|' + SUM_TOKEN_PATTERN + r'|\[TREE:[^\]]+\]|\[PLOT:[^\]]+\]|\[SQRT:[^\]]+\]|\[BRACKET:[^\]]+\]|' + FRAC_TOKEN_PATTERN + r'|' + MIX_TOKEN_PATTERN + r'|\[TABLE:(?:[^\[\]]|\[[^\]]+\])+\]|\[MATRIX:(?:[^\[\]]|\[[^\]]+\])+\]|\[GRAPH:[\d.]+:[\d.]+x[\d.]+cm\]|\[IMAGE:[\d.]+:(?:\d+x\d+|\d+)px\]|\[LINES:[\d.]+\]|\[SPACE:[\d.]+(?::[\d.]+mm)?\]|' + COLUMNS_TOKEN_PATTERN + r')'
     parts = re.split(pattern, text, flags=re.DOTALL)
     
     result = []
@@ -740,6 +747,13 @@ def _process_question_text(text, images=None, answer_lines=None, image_positions
     
     for part in parts:
         if not part:
+            continue
+
+        # Answer columns: [COLS:n|line] ... [COL] ... [/COLS]. A token like any other, so formatting that
+        # wraps it (**bold** ... [COLS..]..[/COLS] ... **) applies to every column as well.
+        if part.startswith('[COLS:') and part.endswith('[/COLS]'):
+            columns_html = render_columns_block(part, render_inner)
+            result.append(columns_html if columns_html is not None else escape(part))
             continue
         
         # Table: [TABLE:RxC:data] or [TABLE:RxC:data:W:widths:H:heights:M:merged]
