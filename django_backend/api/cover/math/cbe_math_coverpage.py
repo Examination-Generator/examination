@@ -54,7 +54,7 @@ class CBEMathematicsG10Coverpage:
             'logo_position': 'center',
             'class_name': f'GRADE {grade}',
             'grade': grade,
-            'exam_title': 'END TERM ASSESSMENT 2026',
+            'exam_title': 'END TERM ASSESSMENT',
             'paper_name': 'CORE MATHEMATICS',
             'paper_type': metadata.get('paper_type', 'CBE_CORE_MATH_G10'),
             'time_allocation': time_allocation,
