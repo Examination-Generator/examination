@@ -10,7 +10,7 @@ class CREPaper1Coverpage:
         school_logo = data.get('school_logo', '/exam.png')
         logo_position = data.get('logo_position', 'center')
         class_name = data.get('class_name', '')
-        exam_title = data.get('exam_title', 'END TERM EXAMINATION 2025')
+        exam_title = data.get('exam_title', 'END TERM EXAMINATION ')
         paper_name = data.get('paper_name', 'CHRISTIAN RELIGIOUS EDUCATION PAPER 1')
         
         total_marks = data.get('total_marks', 100)

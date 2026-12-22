@@ -31,10 +31,19 @@ from .cover.bus.bus_coverpage import BusinessPaper1Coverpage, BusinessPaper2Cove
 from .cover.cre.cre_coverpage import CREPaper1Coverpage, CREPaper2Coverpage
 from .cover.eng.eng_coverpage import EnglishPaper1Coverpage, EnglishPaper2Coverpage, EnglishPaper3Coverpage
 from .cover.format_time import format_time_allocation
+from .cover.math.cbe_math_coverpage import CBEMathematicsG10Coverpage
 from .cover.agric.agric_coverpage import AgricultureCoverpage
 
 
 from .page_number_extrctor import extract_paper_number_from_name
+
+
+def _safe_paper_number(paper_name):
+    """Paper number from a name, or None when the name has none (CBE subjects have no papers)."""
+    try:
+        return extract_paper_number_from_name(paper_name)
+    except ValueError:
+        return None
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +104,7 @@ def _select_coverpage_class_and_default(generated_paper, paper, is_marking_schem
     paper_name = (paper.name or '').lower()
     
     # Use the extract_paper_number_from_name function for accurate paper number detection
-    paper_number = extract_paper_number_from_name(paper_name)
+    paper_number = _safe_paper_number(paper_name)
 
     def is_paper1():
         return paper_number == 1
@@ -105,6 +114,10 @@ def _select_coverpage_class_and_default(generated_paper, paper, is_marking_schem
 
     def is_paper3():
         return paper_number == 3
+
+    # CBE Core Mathematics (task-based paper) has its own cover page
+    if paper_type == 'CBE_CORE_MATH_G10' and not is_marking_scheme:
+        return CBEMathematicsG10Coverpage, CBEMathematicsG10Coverpage.generate_default_coverpage_data(generated_paper, paper)
 
     # Prefer subject-specific classes first
     try:
@@ -779,7 +792,7 @@ def view_full_paper(request, paper_id):
         # Check if this is Business Paper 2
         subject_name = generated_paper.paper.subject.name.upper()
         paper_name = generated_paper.paper.name.lower()
-        paper_number = extract_paper_number_from_name(paper_name)
+        paper_number = _safe_paper_number(paper_name)
         is_business_paper_2 = (
             ('BUSINESS' in subject_name) and 
             (paper_number == 2)
@@ -1075,7 +1088,8 @@ def coverpage_data(request, paper_id):
                 'school_name', 'school_logo', 'logo_position', 'class_name', 'exam_title', 'paper_name',
                 'instructions', 'time_allocation', 'total_marks',
                 'candidate_name_field', 'candidate_number_field', 'date_field',
-                'paper_type', 'section_a_questions', 'section_a_marks', 'section_b_questions', 'section_b_marks'
+                'paper_type', 'section_a_questions', 'section_a_marks', 'section_b_questions', 'section_b_marks',
+                'grade'
             ]
             
             for field in allowed_fields:
@@ -1358,6 +1372,8 @@ def preview_full_exam(request, paper_id):
                         'is_nested': question.is_nested,
                         'nested_parts': question.nested_parts if question.is_nested else None,
                         'topic': question.topic.name if question.topic else 'Unknown Topic',
+                        'is_mcq': question.is_mcq,
+                        'options': question.options,
                         'section': {
                             'id': str(question.section.id),
                             'name': question.section.name,
@@ -1387,7 +1403,15 @@ def preview_full_exam(request, paper_id):
                 
                 use_no_sections_template = is_business_paper1 or is_chemistry_paper1
                 
-                if is_biology_paper1:
+                if paper_type == 'CBE_CORE_MATH_G10':
+                    # CBE Core Mathematics: task-based paper (Section A MCQs + Section B)
+                    from .cbe_math_template import generate_cbe_math_html
+                    html_content = generate_cbe_math_html(
+                        coverpage_data,
+                        ordered_questions,
+                        coverpage_class=CoverpageClass
+                    )
+                elif is_biology_paper1:
                     # Use the BIOLOGY PAPER 1 specific template
                     from .biology_paper1_template import generate_biology_paper1_html
                     html_content = generate_biology_paper1_html(

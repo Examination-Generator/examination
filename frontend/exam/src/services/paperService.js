@@ -57,6 +57,25 @@ export const generatePaper = async (paperId, topicIds, paperData = null) => {
         // Determine endpoint based on paper type
         let endpoint = `${API_BASE_URL}/papers/generate`;
         let paperType = 'standard';
+
+        // CBE subjects have no papers: they are generated paper-by-paper from topics on a dedicated endpoint
+        if (paperData?.subject_curriculum === 'CBE') {
+            const cbeResponse = await fetch(`${API_BASE_URL}/papers/cbe/generate`, {
+                method: 'POST',
+                headers: getAuthHeaders(),
+                body: JSON.stringify({ paper_id: paperId, topic_ids: topicIds }),
+            });
+            if (!cbeResponse.ok) {
+                const errorText = await cbeResponse.text();
+                let rawMessage = errorText || `HTTP error! status: ${cbeResponse.status}`;
+                try {
+                    const errorData = JSON.parse(errorText);
+                    rawMessage = errorData.message || errorData.error || rawMessage;
+                } catch (e) { /* not JSON */ }
+                throw new Error(friendlyErrorMessage(rawMessage, rawMessage));
+            }
+            return await cbeResponse.json();
+        }
         
         // Check if this is Biology Paper 2
         if (paperData) {
@@ -330,6 +349,20 @@ export const validateChemistryPaperPool = async (paperId, topicIds, paperName = 
         console.error('Chemistry validation error:', error);
         throw error;
     }
+};
+
+// CBE: check the selected topics and get guidance (min topics, thin topics) before generating
+export const validateCbePaperPool = async (paperId, topicIds) => {
+    const response = await fetch(`${API_BASE_URL}/papers/cbe/validate`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ paper_id: paperId, topic_ids: topicIds }),
+    });
+    if (!response.ok) {
+        const text = await response.text();
+        throw new Error(friendlyErrorMessage(text));
+    }
+    return await response.json();
 };
 
 export const validateMathematicsPaperPool = async (paperId, topicIds) => {

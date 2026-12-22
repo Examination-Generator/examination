@@ -8,6 +8,7 @@ import {
     validatePhysicsPaperPool,
     validateChemistryPaperPool,
     validateMathematicsPaperPool,
+    validateCbePaperPool,
     validateGeographyPaperPool,
     validateEnglishPaperPool,
     validateCREPaperPool,
@@ -242,6 +243,13 @@ export default function PaperGenerationDashboard() {
     );
 
 
+    // CBE subjects are generated from topics only (no paper); Core Mathematics needs 4+ topics (one per task)
+    const selectedSubjectObj = subjects.find(s => s.id === selectedSubject);
+    const isCbeSubject = selectedSubjectObj?.curriculum === 'CBE';
+    const isCbeMath = isCbeSubject && (selectedSubjectObj?.name || '').toLowerCase().includes('math');
+    const CBE_MATH_MIN_TOPICS = 4;
+    const cbeNeedsMoreTopics = isCbeMath && selectedTopics.length < CBE_MATH_MIN_TOPICS;
+
     const handleGeneratePaper = async () => {
         if (selectedTopics.length === 0) {
             setError('Please select at least one topic');
@@ -260,6 +268,24 @@ export default function PaperGenerationDashboard() {
             setError(null);
             setSuccess(null);
             setGeneratedResult(null);
+
+            // ---- CBE: validate the topic pool, then generate paper-by-paper (skips the 8-4-4 flow below) ----
+            if (isCbeSubject) {
+                const check = await validateCbePaperPool(selectedPaperId, selectedTopics);
+                if (!check.can_generate) {
+                    const lines = (check.issues && check.issues.length ? check.issues : [check.message || 'The selected topics cannot make a valid paper.']);
+                    setError(lines.map(l => `• ${l}`).join('\n'));
+                    return;
+                }
+                const cbeResult = await generatePaper(selectedPaperId, selectedTopics, {
+                    ...(selectedPaperData || {}),
+                    subject_curriculum: 'CBE',
+                });
+                setGeneratedResult(cbeResult);
+                setSuccess(`Paper generated successfully! Code: ${cbeResult?.generated_paper?.unique_code || 'N/A'}`);
+                setSelectedTopics([]);
+                return;
+            }
 
             
 
@@ -1417,6 +1443,21 @@ export default function PaperGenerationDashboard() {
                                     )}
                                 </div>
 
+                                {/* CBE Core Mathematics guidance */}
+                                {isCbeMath && (
+                                    <div className={`mb-4 p-4 rounded-lg border ${cbeNeedsMoreTopics ? 'bg-amber-50 border-amber-300' : 'bg-green-50 border-green-300'}`}>
+                                        <p className={`text-sm font-bold mb-1 ${cbeNeedsMoreTopics ? 'text-amber-800' : 'text-green-800'}`}>
+                                            {cbeNeedsMoreTopics
+                                                ? `Select at least ${CBE_MATH_MIN_TOPICS} topics (${selectedTopics.length} selected)`
+                                                : `${selectedTopics.length} topics selected`}
+                                        </p>
+                                        <p className="text-xs text-gray-700">
+                                            The paper has 4 tasks and each task is built from one topic. Select more than 4 and a different
+                                            set of 4 is chosen each time you generate, so papers stay varied.
+                                        </p>
+                                    </div>
+                                )}
+
                                 {/* Selection Summary */}
                                 {selectedTopics.length > 0 && (
                                     <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
@@ -1435,7 +1476,7 @@ export default function PaperGenerationDashboard() {
                                 {/* Generate Button */}
                                 <button
                                     onClick={handleGeneratePaper}
-                                    disabled={loading || selectedTopics.length === 0}
+                                    disabled={loading || selectedTopics.length === 0 || cbeNeedsMoreTopics}
                                     className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-4 px-6 rounded-lg transition duration-200 shadow-md hover:shadow-lg disabled:bg-gray-400 disabled:cursor-not-allowed"
                                 >
                                     {loading ? (

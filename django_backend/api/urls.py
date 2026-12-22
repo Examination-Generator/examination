@@ -1,6 +1,6 @@
 from django.urls import path
 from django.http import JsonResponse
-from . import auth_views, physics_paper_generation, subject_views, question_views, database_views, paper_generation_views, georaphy_paper_generator,kiswahili_paper_generator, business_paper_generator,cre_paper_generator,agriculture_paper_generator
+from . import auth_views, physics_paper_generation, subject_views, question_views, database_views, paper_generation_views, georaphy_paper_generator,kiswahili_paper_generator, business_paper_generator,cre_paper_generator,agriculture_paper_generator, cbe_paper_views
 
 from . import biology_paper2_generation
 
@@ -88,6 +88,8 @@ urlpatterns = [
     
     # PAPER GENERATION ROUTES 
     path('papers/generate', paper_generation_views.generate_paper, name='generate-paper'),
+    path('papers/cbe/generate', cbe_paper_views.generate_cbe_paper, name='generate-cbe-paper'),
+    path('papers/cbe/validate', cbe_paper_views.validate_cbe_paper_pool, name='validate-cbe-paper-pool'),
     path('papers/generated', paper_generation_views.list_generated_papers, name='list-generated-papers'),
     path('papers/generated/<uuid:paper_id>', paper_generation_views.get_generated_paper, name='get-generated-paper'),
     path('papers/generated/<uuid:paper_id>/view/', paper_generation_views.view_full_paper, name='view-full-paper'),
