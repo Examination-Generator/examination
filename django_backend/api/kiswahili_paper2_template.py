@@ -21,6 +21,7 @@ from .process_text import (
     split_matrix_cells,
     render_space_token,
     render_with_columns,
+    has_column_block,
     render_formula_token,
     render_roots_in_html,
     render_root_token,
@@ -658,7 +659,7 @@ def _process_question_text(text, images=None, answer_lines=None):
         return ""
 
     # Answer columns: each segment/column is rendered by this same function, so all tokens work inside columns.
-    if '[COLS:' in text and '[/COLS]' in text:
+    if has_column_block(text):
         return render_with_columns(text, lambda segment: _process_question_text(segment, images, answer_lines))
     
     # Helper function to render nested formatting within fractions and other content

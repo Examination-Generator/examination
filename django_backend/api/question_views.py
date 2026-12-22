@@ -1464,12 +1464,16 @@ def generate_topic_printable_document(request):
                             })
                 
                 # Process question text with all formatting (images, fractions, tables, etc.)
-                processed_question_text = _process_question_text(
-                    question.question_text,
-                    images=question_images_list,
-                    answer_lines=question.question_answer_lines or [],
-                    image_positions=question.question_image_positions or {}
-                )
+                try:
+                    processed_question_text = _process_question_text(
+                        question.question_text,
+                        images=question_images_list,
+                        answer_lines=question.question_answer_lines or [],
+                        image_positions=question.question_image_positions or {}
+                    )
+                except Exception:
+                    logger.exception(f"Could not render question text for question {question.id}")
+                    processed_question_text = '<em>[This question could not be rendered - please check its text]</em>'
                 
                 # Prepare images for answer text processing
                 answer_images_list = []
@@ -1488,12 +1492,16 @@ def generate_topic_printable_document(request):
                             })
                 
                 # Process answer text with all formatting
-                processed_answer_text = _process_question_text(
-                    question.answer_text,
-                    images=answer_images_list,
-                    answer_lines=question.answer_answer_lines or [],
-                    image_positions=question.answer_image_positions or {}
-                )
+                try:
+                    processed_answer_text = _process_question_text(
+                        question.answer_text,
+                        images=answer_images_list,
+                        answer_lines=question.answer_answer_lines or [],
+                        image_positions=question.answer_image_positions or {}
+                    )
+                except Exception:
+                    logger.exception(f"Could not render answer text for question {question.id}")
+                    processed_answer_text = '<em>[This answer could not be rendered - please check its text]</em>'
                 
                 html_content += f"""
     <div class="question-container">
@@ -1564,7 +1572,7 @@ def generate_topic_printable_document(request):
             status.HTTP_404_NOT_FOUND
         )
     except Exception as e:
-        logger.error(f"Error generating printable document: {str(e)}")
+        logger.exception("Error generating printable document")
         return error_response(
             'Server error',
             {'error': str(e)},

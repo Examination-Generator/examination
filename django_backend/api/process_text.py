@@ -487,6 +487,16 @@ def render_space_token(part):
     )
 
 
+def has_column_block(text):
+    """True only when text holds a complete, well-formed [COLS:n]...[/COLS] block.
+
+    The guard must use the same regex as render_with_columns. A loose substring test
+    ('[COLS:' in text and '[/COLS]' in text) passes for damaged tags, render_with_columns then finds no
+    block and hands the whole text back to the caller, which calls it again -> infinite recursion.
+    """
+    return bool(text) and _COLUMNS_RE.search(text) is not None
+
+
 def render_with_columns(text, render):
     """Split text on [COLS:n|line] ... [COL] ... [/COLS] blocks.
 
@@ -616,7 +626,7 @@ def _process_question_text(text, images=None, answer_lines=None, image_positions
         return ""
 
     # Answer columns: each segment/column is rendered by this same function, so all tokens work inside columns.
-    if '[COLS:' in text and '[/COLS]' in text:
+    if has_column_block(text):
         return render_with_columns(text, lambda segment: _process_question_text(segment, images, answer_lines, image_positions))
     
     # Helper function to render nested formatting within fractions and other content
