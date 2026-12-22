@@ -31,7 +31,7 @@ from .cover.bus.bus_coverpage import BusinessPaper1Coverpage, BusinessPaper2Cove
 from .cover.cre.cre_coverpage import CREPaper1Coverpage, CREPaper2Coverpage
 from .cover.eng.eng_coverpage import EnglishPaper1Coverpage, EnglishPaper2Coverpage, EnglishPaper3Coverpage
 from .cover.format_time import format_time_allocation
-from .cover.math.cbe_math_coverpage import CBEMathematicsG10Coverpage
+from .cover.math.cbe_math_coverpage import CBEMathematicsG10Coverpage, CBEMathematicsG10MarkingSchemeCoverpage
 from .cover.agric.agric_coverpage import AgricultureCoverpage
 
 
@@ -118,6 +118,9 @@ def _select_coverpage_class_and_default(generated_paper, paper, is_marking_schem
     # CBE Core Mathematics (task-based paper) has its own cover page
     if paper_type == 'CBE_CORE_MATH_G10' and not is_marking_scheme:
         return CBEMathematicsG10Coverpage, CBEMathematicsG10Coverpage.generate_default_coverpage_data(generated_paper, paper)
+
+    if paper_type == 'CBE_CORE_MATH_G10' and is_marking_scheme:
+        return CBEMathematicsG10MarkingSchemeCoverpage, CBEMathematicsG10MarkingSchemeCoverpage.generate_default_coverpage_data(generated_paper, paper)
 
     # Prefer subject-specific classes first
     try:
@@ -1312,6 +1315,9 @@ def preview_full_exam(request, paper_id):
                         'number': idx,
                         'question_preview': question.question_text[:100] + '...' if len(question.question_text) > 100 else question.question_text,
                         'answer': question.answer_text,
+                        'is_mcq': question.is_mcq,
+                        'correct_answer': question.correct_answer,
+                        'options': question.options,
                         'answer_inline_images': question.answer_inline_images,
                         'answer_image_positions': question.answer_image_positions,
                         'marks': question.marks,
@@ -1321,6 +1327,15 @@ def preview_full_exam(request, paper_id):
             
             if output_format == 'html':
                 # Generate marking scheme HTML
+                if paper_type == 'CBE_CORE_MATH_G10':
+                    # CBE Core Mathematics: Section A key grid + Section B answers in two columns
+                    from .cbe_math_marking_scheme import generate_cbe_math_marking_scheme_html
+                    html_content = generate_cbe_math_marking_scheme_html(
+                        marking_scheme_coverpage,
+                        marking_scheme_items,
+                        coverpage_class=MarkingSchemeClass
+                    )
+                    return HttpResponse(html_content, content_type='text/html')
                 from .marking_scheme_template import generate_marking_scheme_html
                 html_content = generate_marking_scheme_html(
                     marking_scheme_coverpage, 

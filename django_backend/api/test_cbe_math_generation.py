@@ -134,3 +134,30 @@ class CBEMathGenerationTests(TestCase):
         self.assertIn('Additional space for answers', html)
         self.assertEqual(html.count('class="question mcq"'), 20)
         self.assertEqual(html.count('class="question structured"'), 15)
+
+
+class CBEMathMarkingSchemeTests(CBEMathGenerationTests):
+    """Reuses the fixtures above (the inherited tests are cheap and run again here)."""
+
+    def test_marking_scheme_two_column_first_page(self):
+        # give every MCQ a known answer
+        for i, q in enumerate(Question.objects.filter(is_mcq=True)):
+            q.answer_text = 'ABCD'[i % 4]; q.save()
+        gid = self.post('generate-cbe-paper', self.topics).json()['generated_paper']['id']
+        html = self.client.get(reverse('preview-full-exam', args=[gid]), {'view': 'marking_scheme', 'output': 'html'}).content.decode()
+        for needle in ['MARKING SCHEME', 'Section A (15 marks)', 'Section B (60 marks)', 'section-b-start',
+                       '<th>Question</th><th>Answer</th>']:
+            self.assertIn(needle, html)
+        self.assertEqual(html.count('class="qn"'), 20)          # 20 key rows, numbers 1-20
+        self.assertEqual(html.count('class="b-item"'), 15)      # 15 Section B answers
+        self.assertIn('<td class="qn">1</td><td class="ans">', html)
+        self.assertIn('<td class="qn">20</td>', html)
+        self.assertNotIn('<td class="qn">21</td>', html)
+
+    def test_answer_letter_parsing(self):
+        from api.cbe_math_marking_scheme import mcq_answer_letter as L
+        self.assertEqual(L({'answer': 'D'}), 'D')
+        self.assertEqual(L({'answer': 'b. 12 cm'}), 'B')
+        self.assertEqual(L({'answer': 'x', 'correct_answer': '(c)'}), 'C')
+        self.assertEqual(L({'answer': '12', 'options': {'A': '10', 'B': '12'}}), 'B')
+        self.assertEqual(L({'answer': ''}), '-')

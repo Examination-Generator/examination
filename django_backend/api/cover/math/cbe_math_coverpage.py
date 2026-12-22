@@ -54,7 +54,7 @@ class CBEMathematicsG10Coverpage:
             'logo_position': 'center',
             'class_name': f'GRADE {grade}',
             'grade': grade,
-            'exam_title': 'END TERM ASSESSMENT',
+            'exam_title': 'END TERM ASSESSMENT 2026',
             'paper_name': 'CORE MATHEMATICS',
             'paper_type': metadata.get('paper_type', 'CBE_CORE_MATH_G10'),
             'time_allocation': time_allocation,
@@ -187,4 +187,34 @@ class CBEMathematicsG10Coverpage:
 </div>
 </body>
 </html>
+"""
+
+
+class CBEMathematicsG10MarkingSchemeCoverpage:
+    """Title block for the CBE Core Mathematics marking scheme (sits on top of the two-column answers)."""
+
+    @staticmethod
+    def generate_default_coverpage_data(generated_paper, paper):
+        data = CBEMathematicsG10Coverpage.generate_default_coverpage_data(generated_paper, paper)
+        data['paper_name'] = f"{data.get('class_name', '')} {data.get('paper_name', '')}".strip()
+        return data
+
+    @staticmethod
+    def generate_html(data):
+        school = escape(str(data.get('school_name', 'EXAMINATION CENTRE')))
+        exam_title = escape(str(data.get('exam_title', '')))
+        paper_name = escape(str(data.get('paper_name', 'CORE MATHEMATICS')))
+        total_marks = escape(str(data.get('total_marks', '')))
+        logo = data.get('school_logo')
+        logo_html = (f'<img src="{escape(str(logo))}" alt="" class="ms-logo" '
+                     'onerror="this.style.display=\'none\'">') if logo else ''
+        return f"""
+<div class="ms-title">
+  {logo_html}
+  <h1>{school}</h1>
+  <h2>{exam_title}</h2>
+  <h2>{paper_name}</h2>
+  <h2 class="ms-label">MARKING SCHEME</h2>
+  <div class="ms-meta">Total marks: {total_marks} &nbsp;|&nbsp; Confidential: for examiners only</div>
+</div>
 """
